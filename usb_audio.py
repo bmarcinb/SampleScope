@@ -102,7 +102,7 @@ class DriftBridge:
         # grow the buffer a little after each dropout, up to max_target (adaptive latency)
         self.grow = max(32, int(target) // 4)
         self.max_target = 8192
-        self.win_max_target = int(0.1 * fs_out * ratio0)  # Windows: never more than 100 ms of buffer
+        self.win_max_target = int(0.05 * fs_out * ratio0)  # Windows: never more than 50 ms of buffer
         # same nominal rate (only clock drift): 4-point Hermite is transparent there.
         # different rates (e.g. 44.1k -> 48k): band-limited windowed-sinc with interpolated phases.
         self.use_sinc = abs(self.ratio0 - 1.0) > 1e-3
@@ -389,49 +389,62 @@ def run(args):
     fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, out_excl)
     bs = args.blocksize
     target = bs + int(bs * fs_in / fs_out) + args.margin       # a floor; the bridge measures the real need
-    bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out, margin=args.margin, windows=IS_WIN)
     prio = raise_priority()
+    reopened = 0
+    while True:      # Windows: reopened by the watchdog if the MPC stops sending; macOS runs this once
+        bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out, margin=args.margin, windows=IS_WIN)
 
-    def on_in(indata, frames, t, status):
-        bridge.push(indata[:, :chans])
+        def on_in(indata, frames, t, status, bridge=bridge):
+            bridge.push(indata[:, :chans])
 
-    def on_out(outdata, frames, t, status):
-        bridge.pull(outdata)
-        if args.gain != 1.0:
-            outdata *= args.gain
+        def on_out(outdata, frames, t, status, bridge=bridge):
+            bridge.pull(outdata)
+            if args.gain != 1.0:
+                outdata *= args.gain
 
-    si, mode_in = open_stream(sd, "in", in_idx, fs_in, chans, bs, in_excl, on_in)
-    so, mode_out = open_stream(sd, "out", out_idx, fs_out, chans, bs, out_excl, on_out)
-    with si, so:
-        dev_ms = 1000.0 * (si.latency + so.latency)
-        lat_ms = dev_ms + 1000.0 * target / fs_in
-        print("MPC audio -> your output   [clean: drift-corrected, %s in / %s out%s]"
-              % (mode_in, mode_out, ", high priority" if prio else ""), flush=True)
-        print("  in : [%d] %s @ %d Hz" % (in_idx, di["name"], fs_in), flush=True)
-        print("  out: [%d] %s @ %d Hz" % (out_idx, do["name"], fs_out), flush=True)
-        print("  %d ch, block %d. Measuring your system's audio timing for half a second..." % (chans, bs), flush=True)
-        if IS_MAC:
-            print("  Hearing nothing? System Settings > Privacy & Security > Microphone: allow Terminal "
-                  "(macOS treats the MPC's USB input like a microphone), then start again.", flush=True)
-        seen = 0
-        reported = False
-        t_stats = time.time()
-        while True:
-            time.sleep(0.25)
-            if bridge.measured and not reported:
-                reported = True
-                print("  ready: buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
-                      % (bridge.target, dev_ms + 1000.0 * bridge.target / fs_in), flush=True)
-            if bridge.dropouts != seen:
-                seen = bridge.dropouts
-                d = bridge.last_drop
-                why = ("  [MPC sent nothing for %.0f ms, output gap %.0f ms]" % (d["in_ms"], d["out_ms"])) if d else ""
-                print("  audio dropout #%d — the buffer grew to %d frames (%.1f ms) to stop it happening again%s"
-                      % (seen, bridge.target, 1000.0 * bridge.target / fs_in, why), flush=True)
-            if args.stats and time.time() - t_stats > 5:
-                t_stats = time.time()
-                print("  stats: fill %.0f / %d frames, clock correction %+.0f ppm, dropouts %d"
-                      % (bridge.fill_s or 0, bridge.target, bridge.corr * 1e6, bridge.dropouts), flush=True)
+        si, mode_in = open_stream(sd, "in", in_idx, fs_in, chans, bs, in_excl, on_in)
+        so, mode_out = open_stream(sd, "out", out_idx, fs_out, chans, bs, out_excl, on_out)
+        stalled = False
+        with si, so:
+            dev_ms = 1000.0 * (si.latency + so.latency)
+            print("MPC audio -> your output   [clean: drift-corrected, %s in / %s out%s]"
+                  % (mode_in, mode_out, ", high priority" if prio else ""), flush=True)
+            print("  in : [%d] %s @ %d Hz" % (in_idx, di["name"], fs_in), flush=True)
+            print("  out: [%d] %s @ %d Hz" % (out_idx, do["name"], fs_out), flush=True)
+            print("  %d ch, block %d. Measuring your system's audio timing for half a second..." % (chans, bs), flush=True)
+            if IS_MAC:
+                print("  Hearing nothing? System Settings > Privacy & Security > Microphone: allow Terminal "
+                      "(macOS treats the MPC's USB input like a microphone), then start again.", flush=True)
+            seen = 0
+            reported = False
+            t_stats = time.time()
+            while True:
+                time.sleep(0.25)
+                if bridge.measured and not reported:
+                    reported = True
+                    print("  ready: buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
+                          % (bridge.target, dev_ms + 1000.0 * bridge.target / fs_in), flush=True)
+                if bridge.dropouts != seen:
+                    seen = bridge.dropouts
+                    d = bridge.last_drop
+                    why = ("  [MPC sent nothing for %.0f ms, output gap %.0f ms]" % (d["in_ms"], d["out_ms"])) if d else ""
+                    print("  audio dropout #%d — the buffer grew to %d frames (%.1f ms) to stop it happening again%s"
+                          % (seen, bridge.target, 1000.0 * bridge.target / fs_in, why), flush=True)
+                if args.stats and time.time() - t_stats > 5:
+                    t_stats = time.time()
+                    print("  stats: fill %.0f / %d frames, clock correction %+.0f ppm, dropouts %d"
+                          % (bridge.fill_s or 0, bridge.target, bridge.corr * 1e6, bridge.dropouts), flush=True)
+                # Windows watchdog: the MPC's input can stop altogether (seen with exclusive capture on
+                # Windows). Rather than staying silent, close and reopen the audio.
+                if IS_WIN and bridge._last_push and time.perf_counter() - bridge._last_push > 1.5:
+                    reopened += 1
+                    print("  audio: the MPC stopped sending sound for 1.5 s - reopening the audio (#%d)" % reopened,
+                          flush=True)
+                    stalled = True
+                    break
+        if not stalled:
+            return
+        time.sleep(0.3)
 
 
 def run_tight(args):

@@ -6,7 +6,8 @@
   resampling, like the Mac. Remembered; the page tells you if another app is holding the output.
 - **Windows: dropouts handled in one step.** If the MPC's audio pauses (seen on Windows, not on Mac), SampleScope now
   measures how long the pause was when the audio comes back and sizes the buffer to cover it at once — one dropout
-  instead of a string of them. The console says how long the MPC was silent, so the cause can be tracked down.
+  instead of a string of them (buffer capped at 50 ms). The console says how long the MPC was silent. If the MPC stops
+  sending audio altogether, SampleScope notices within 1.5 s and reopens the audio by itself.
   (macOS audio is unchanged — verified bit-for-bit identical to 1.1.0.)
 - **Smoother MPC screen** (default on Windows; on macOS pick **Smooth** to try it): "sharp-smooth" scaling (whole-number enlargement, then smoothed to fit) gives even, crisp,
   anti-aliased pixels like the MPC's own screen; on Windows, frames are sent at higher quality with full colour detail.
