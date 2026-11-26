@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0-beta.1] - 2026-11-26 (local test build)
 
 - **Sample from PC**: one button makes the MPC the computer's sound output, so anything playing on the computer can be
   sampled (MPC Source: USB) without unplugging SampleScope. Click again — or just close SampleScope — to get your normal
