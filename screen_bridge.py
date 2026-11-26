@@ -194,8 +194,12 @@ class RemoteScreen:
             fid = self.frame_id
             img = Image.frombytes("RGBA", (self.w, self.h), self.fb, "raw", "BGRA").convert("RGB")
         buf = io.BytesIO()
-        # subsampling=0 keeps full colour detail (4:4:4): sharp text and no coloured fringes on the UI
-        img.save(buf, "JPEG", quality=quality, subsampling=0)
+        # Windows: full colour detail (4:4:4) for sharp text and no coloured fringes. macOS keeps the
+        # 1.1.0 frames unchanged (the user's request - the Mac build stays exactly as it was).
+        if sys.platform.startswith("win"):
+            img.save(buf, "JPEG", quality=quality, subsampling=0)
+        else:
+            img.save(buf, "JPEG", quality=quality)
         return buf.getvalue(), fid
 
     def wait_frame(self, last, timeout):
@@ -534,7 +538,8 @@ def main():
     ap.add_argument("--mpc-port", type=int, default=7447)
     ap.add_argument("--port", type=int, default=8765, help="local web port (default 8765)")
     ap.add_argument("--fps", type=float, default=30.0)
-    ap.add_argument("--quality", type=int, default=92, help="JPEG quality of the screen (default 92)")
+    ap.add_argument("--quality", type=int, default=92 if sys.platform.startswith("win") else 80,
+                    help="JPEG quality of the screen (default 92 on Windows, 80 on macOS)")
     ap.add_argument("--page", default=None, help="app page to serve at / (default: samplescope.html beside this script)")
     ap.add_argument("--save", help="save one frame to this file and exit (for testing)")
     ap.add_argument("--seconds", type=float, default=0, help="with --save: collect this long first")

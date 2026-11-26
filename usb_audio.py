@@ -52,9 +52,9 @@ class DriftBridge:
     frames come from 4-point, 3rd-order Hermite interpolation (flat in the audio band at these ratios).
     """
 
-    MAX_CORR = 0.006    # +-0.6 %: clock drift is ppm, but leaves room after a measured-rate correction
+    MAX_CORR = 0.002
 
-    def __init__(self, chans, ratio0, target, fs_out, size=1 << 15, margin=64, measure=True):
+    def __init__(self, chans, ratio0, target, fs_out, size=1 << 15, margin=64, measure=True, windows=False):
         # Before playing, watch the real callback timing for half a second ("virtual buffer") and size
         # the buffer to how far it dips between callbacks + a margin. Smooth Core Audio / exclusive
         # WASAPI blocks give a small buffer; Windows shared mode's 10 ms bursts get what they need.
@@ -68,13 +68,14 @@ class DriftBridge:
         self.measure_frames = int(0.5 * fs_out)
         self.measured = None            # {"dip": ..., "target": ...} once measured
         self.restarts = 0
-        # Real-rate check: if one side really runs at a different speed than reported (e.g. opened as
-        # 44.1 kHz but the hardware does 48 kHz), the buffer drains steadily and no size can fix it.
-        # Count frames on both sides over a few seconds of playback and correct the ratio if it's off.
-        self.in_total = 0
-        self.out_total = 0
-        self._rate_mark = None          # (in_total, out_total) at the start of the measuring window
-        self.rate_fixes = []            # [(old_ratio, new_ratio)] for the log
+        # Windows-only extras (macOS keeps exactly the 1.1.0 behaviour): time each dropout and grow the
+        # buffer in one step to cover the pause that caused it.
+        self.windows = windows
+        self._last_push = None
+        self._last_pull = None
+        self._out_gap = 0.0
+        self._dropped_in_gap = False
+        self.last_drop = None           # {"in_ms": silence from the MPC, "out_ms": output callback gap}
         self.N = size
         self.mask = size - 1
         self.buf = np.zeros((size, chans), dtype=np.float32)
@@ -101,6 +102,7 @@ class DriftBridge:
         # grow the buffer a little after each dropout, up to max_target (adaptive latency)
         self.grow = max(32, int(target) // 4)
         self.max_target = 8192
+        self.win_max_target = int(0.1 * fs_out * ratio0)  # Windows: never more than 100 ms of buffer
         # same nominal rate (only clock drift): 4-point Hermite is transparent there.
         # different rates (e.g. 44.1k -> 48k): band-limited windowed-sinc with interpolated phases.
         self.use_sinc = abs(self.ratio0 - 1.0) > 1e-3
@@ -128,42 +130,26 @@ class DriftBridge:
         if first < n:
             self.buf[:n - first] = x[first:]
         self.w += n                     # publish after the data is in place
-        self.in_total += n
+        if self.windows:
+            now = time.perf_counter()
+            if self._dropped_in_gap and self._last_push:
+                # audio is back after a pause that caused a dropout: now we know how long the MPC was
+                # silent, so size the buffer to cover that whole pause (+30 %) in one step
+                gap = now - self._last_push
+                self.last_drop = {"in_ms": 1000 * gap, "out_ms": 1000 * self._out_gap}
+                self.target = min(max(self.target, 1.3 * gap * self.fs_out * self.ratio0 + self.margin + 160),
+                                  self.win_max_target)
+            self._dropped_in_gap = False
+            self._last_push = now
         if self.measuring:
             self._v += n
 
-    def _check_rate(self, settle_s=0.5, window_s=1.0, tolerance=0.02):
-        """After ~1 s of output, measure in/out frame counts over a ~3 s window. A ratio more than 1 %
-        off the reported one is a wrong nominal rate (real clock drift is tiny): adopt the measured
-        ratio, shrink the buffer back to what was measured at start, and re-prime."""
-        if self.out_total < settle_s * self.fs_out:
-            return
-        if self._rate_mark is None:
-            self._rate_mark = (self.in_total, self.out_total)
-            return
-        din, dout = self.in_total - self._rate_mark[0], self.out_total - self._rate_mark[1]
-        if dout < window_s * self.fs_out:
-            return
-        self._rate_mark = (self.in_total, self.out_total)          # keep checking, window by window
-        real = din / dout
-        if self.rate_fixes:
-            tolerance = 0.01                                       # after a fix: finer, over longer windows
-        if abs(real / self.ratio0 - 1) > tolerance:
-            self.rate_fixes.append((self.ratio0, real))
-            self.ratio0 = real
-            self.use_sinc = abs(self.ratio0 - 1.0) > 1e-3
-            if self.use_sinc:
-                self._build_sinc()
-            # re-measure the callback timing at the right speed, from the original floor
-            self.target = self.base_target
-            self.measuring, self._v, self._vs, self._pulled, self._maxframes = True, 0.0, [], 0, 0
-            self.measured = None
-            self.started = False                                   # re-prime at the right speed
-
     def pull(self, out):
         frames = len(out)
-        self.out_total += frames
-        self._check_rate()
+        if self.windows:
+            now = time.perf_counter()
+            self._out_gap = now - self._last_pull if self._last_pull else 0.0
+            self._last_pull = now
         w = self.w
         fill = w - self.r
         if self.measuring:
@@ -216,7 +202,16 @@ class DriftBridge:
             out[:] = 0
             self.started = False
             self.dropouts += 1
-            self.target = min(self.target + self.grow, self.max_target)
+            if not self.windows:                                  # macOS: unchanged from 1.1.0
+                self.target = min(self.target + self.grow, self.max_target)
+                return
+            self._dropped_in_gap = True                           # sized when the audio comes back (push)
+            if self._out_gap * self.fs_out > 2 * frames:          # the output side stalled instead
+                self.last_drop = {"in_ms": 0.0, "out_ms": 1000 * self._out_gap}
+                self.target = min(max(self.target, 1.3 * self._out_gap * self.fs_out * self.ratio0 + need + self.margin),
+                                  self.win_max_target)
+            else:
+                self.target = min(self.target + self.grow, self.win_max_target)
             return
 
         pos = self.r + step * np.arange(frames)
@@ -394,7 +389,7 @@ def run(args):
     fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, out_excl)
     bs = args.blocksize
     target = bs + int(bs * fs_in / fs_out) + args.margin       # a floor; the bridge measures the real need
-    bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out, margin=args.margin)
+    bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out, margin=args.margin, windows=IS_WIN)
     prio = raise_priority()
 
     def on_in(indata, frames, t, status):
@@ -419,7 +414,6 @@ def run(args):
             print("  Hearing nothing? System Settings > Privacy & Security > Microphone: allow Terminal "
                   "(macOS treats the MPC's USB input like a microphone), then start again.", flush=True)
         seen = 0
-        fixes_seen = 0
         reported = False
         t_stats = time.time()
         while True:
@@ -428,17 +422,12 @@ def run(args):
                 reported = True
                 print("  ready: buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
                       % (bridge.target, dev_ms + 1000.0 * bridge.target / fs_in), flush=True)
-            if len(bridge.rate_fixes) != fixes_seen:
-                fixes_seen = len(bridge.rate_fixes)
-                was, now = bridge.rate_fixes[-1]
-                print("  audio: the two devices really run at a different speed than reported "
-                      "(ratio %.4f, measured %.4f, so the output is really ~%d Hz) - corrected, re-measuring"
-                      % (was, now, round(fs_in / now)), flush=True)
-                reported = False                      # print the new "ready" line once re-measured
             if bridge.dropouts != seen:
                 seen = bridge.dropouts
-                print("  audio dropout #%d — the buffer grew to %d frames (%.1f ms) to stop it happening again"
-                      % (seen, bridge.target, 1000.0 * bridge.target / fs_in), flush=True)
+                d = bridge.last_drop
+                why = ("  [MPC sent nothing for %.0f ms, output gap %.0f ms]" % (d["in_ms"], d["out_ms"])) if d else ""
+                print("  audio dropout #%d — the buffer grew to %d frames (%.1f ms) to stop it happening again%s"
+                      % (seen, bridge.target, 1000.0 * bridge.target / fs_in, why), flush=True)
             if args.stats and time.time() - t_stats > 5:
                 t_stats = time.time()
                 print("  stats: fill %.0f / %d frames, clock correction %+.0f ppm, dropouts %d"

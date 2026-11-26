@@ -922,8 +922,10 @@ function tryLoad(url, timeout = 2000) {
 // Pixel: the plain hard-pixel look.
 const screenCanvas = $("screenCanvas"), screenCtx = screenCanvas.getContext("2d");
 const SCREEN_MODE_KEY = "samplescope-screen-mode";
-let screenMode = "smooth";
-try { screenMode = localStorage.getItem(SCREEN_MODE_KEY) || "smooth"; } catch (e) {}
+// default: Smooth on Windows; macOS keeps its 1.1.0 look (Pixel) unless you pick Smooth yourself
+const IS_MAC_PAGE = /Mac/i.test(navigator.platform || navigator.userAgent);
+let screenMode = IS_MAC_PAGE ? "pixel" : "smooth";
+try { screenMode = localStorage.getItem(SCREEN_MODE_KEY) || screenMode; } catch (e) {}
 $("screenMode").value = screenMode;
 $("screenMode").addEventListener("change", e => {
   screenMode = e.target.value;
