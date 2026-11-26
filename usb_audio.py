@@ -13,19 +13,26 @@ Why it sounds clean:
   * It runs in its own process at high priority (the screen bridge starts it that way), so screen
     decoding can never stall the audio.
 
-Install once (Windows):   py -m pip install sounddevice numpy
-List devices:             py usb_audio.py --list
+Install once:             Windows: py -m pip install sounddevice numpy    macOS: python3 -m pip install sounddevice numpy
+List devices:             py usb_audio.py --list               (macOS: python3 usb_audio.py --list)
 Run:                      py usb_audio.py
 Pick output:              py usb_audio.py --out "Headphones"
 Lower latency:            py usb_audio.py --blocksize 64      (raise to 256 if you hear dropouts)
-Shared mode:              py usb_audio.py --shared            (if exclusive won't open)
+Shared mode (Windows):    py usb_audio.py --shared            (if exclusive won't open)
 Status every few seconds: py usb_audio.py --stats
+
+Windows uses WASAPI (exclusive mode by default). macOS uses Core Audio, which is low-latency as it
+is; the first run asks permission for Terminal to use the microphone (that is how macOS gates every
+audio input, including the MPC's USB input) - allow it, or the MPC will be silent.
 
 It plays audio only; it records nothing and sends nothing anywhere. Ctrl+C to stop.
 """
 import argparse
 import sys
 import time
+
+IS_WIN = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
 
 import numpy as np
 
@@ -218,7 +225,10 @@ def resolve(sd, inp, out):
 
 
 def raise_priority():
-    """High process priority on Windows so nothing else starves the audio callbacks."""
+    """High process priority on Windows so nothing else starves the audio callbacks. (Core Audio on
+    macOS already runs its callbacks on real-time threads, so nothing is needed there.)"""
+    if not IS_WIN:
+        return False
     try:
         import ctypes
         k = ctypes.windll.kernel32
@@ -272,7 +282,7 @@ def run(args):
     in_idx, out_idx = resolve(sd, args.inp, args.out)
     di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
     chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
-    exclusive = not args.shared
+    exclusive = IS_WIN and not args.shared          # WASAPI exclusive: Windows only
     fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, exclusive)
     bs = args.blocksize
     target = bs + int(bs * fs_in / fs_out) + args.margin       # one block each side + safety margin
@@ -297,6 +307,9 @@ def run(args):
         print("  out: [%d] %s @ %d Hz" % (out_idx, do["name"], fs_out), flush=True)
         print("  %d ch, block %d, buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
               % (chans, bs, target, lat_ms), flush=True)
+        if IS_MAC:
+            print("  Hearing nothing? System Settings > Privacy & Security > Microphone: allow Terminal "
+                  "(macOS treats the MPC's USB input like a microphone), then start again.", flush=True)
         seen = 0
         t_stats = time.time()
         while True:
@@ -318,7 +331,7 @@ def run_tight(args):
     di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
     chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
     sr = int(di["default_samplerate"])
-    extra = None if args.shared else sd.WasapiSettings(exclusive=True)
+    extra = sd.WasapiSettings(exclusive=True) if (IS_WIN and not args.shared) else None
     raise_priority()
 
     def cb(indata, outdata, frames, t, status):
@@ -339,7 +352,7 @@ def main():
     ap.add_argument("--out", dest="out", default=None, help="output name (default: system output)")
     ap.add_argument("--blocksize", type=int, default=128, help="frames per block (default 128)")
     ap.add_argument("--margin", type=int, default=64, help="extra buffer frames against dropouts (default 64)")
-    ap.add_argument("--shared", action="store_true", help="WASAPI shared instead of exclusive")
+    ap.add_argument("--shared", action="store_true", help="Windows: WASAPI shared instead of exclusive (macOS ignores it)")
     ap.add_argument("--exclusive", action="store_true", help=argparse.SUPPRESS)   # the default; kept for old commands
     ap.add_argument("--safe", action="store_true", help=argparse.SUPPRESS)        # old flag; clean mode is the default now
     ap.add_argument("--tight", action="store_true", help="old full-duplex path: lowest latency, may click")

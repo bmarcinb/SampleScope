@@ -2,3 +2,4 @@
 *.bat text eol=crlf
 *.png binary
 *.gif binary
+*.command text eol=lf

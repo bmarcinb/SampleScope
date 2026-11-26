@@ -8,9 +8,10 @@ browser. It also starts usb_audio.py, which plays the MPC's USB audio on your co
 This talks to hardware you own, with your own password. It only reads the screen; it sends nothing
 to the MPC but the login proof, per-frame acknowledgements and a keep-alive ping.
 
-Install once (Windows):   py -m pip install -r requirements.txt
-Run:                       py screen_bridge.py 192.168.155.1 --password YOURPASSWORD
-                           (or double-click start.bat)
+Windows:  double-click install.bat once, then start.bat
+          (or: py -m pip install -r requirements.txt  and  py screen_bridge.py 192.168.155.1 --password YOURPASSWORD)
+macOS:    double-click install.command once, then start.command
+          (or: python3 -m pip install -r requirements.txt  and  python3 screen_bridge.py 192.168.155.1 --password YOURPASSWORD)
 
 Password can also come from the MPC_RSCR_PASSWORD environment variable (keeps it out of the
 process list). Get a password by turning Remote Screen on in the MPC's MIDI Config > Dev
@@ -234,6 +235,20 @@ def start_audio(args):
         return None
 
 
+def open_browser(url):
+    """Open the page. On macOS prefer Chrome or Edge: Safari has no Web MIDI, so the pads would not work."""
+    import subprocess, webbrowser
+    if sys.platform == "darwin":
+        for app in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Arc", "Chromium"):
+            try:
+                if subprocess.run(["open", "-a", app, url], capture_output=True).returncode == 0:
+                    return
+            except Exception:
+                pass
+        print("  Tip: open it in Chrome or Edge — Safari can't show the pads (no Web MIDI).", flush=True)
+    webbrowser.open(url)
+
+
 def load_page(path=None):
     """The app page to serve at '/'. Prefer the full pad display next to this script; else the stub."""
     import os
@@ -421,8 +436,7 @@ def main():
     print("      (the pads + screen are all on that page; Ctrl+C here to stop)", flush=True)
 
     if not args.no_browser:
-        import webbrowser
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+        threading.Timer(1.0, open_browser, args=(url,)).start()
     audio_proc = None if args.no_audio else start_audio(args)
     if audio_proc is not None:
         import atexit

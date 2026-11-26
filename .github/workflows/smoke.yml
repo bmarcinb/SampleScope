@@ -1,0 +1,42 @@
+name: smoke test
+
+on:
+  push:
+    branches: [main, macos-support]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # macOS: install exactly the way a user does (the double-click launcher), into .venv
+      - name: install.command
+        if: runner.os == 'macOS'
+        run: bash install.command < /dev/null
+      - name: smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: .venv/bin/python tests/smoke_test.py
+      - name: audio devices (macOS)
+        if: runner.os == 'macOS'
+        run: .venv/bin/python usb_audio.py --list
+
+      - name: install (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install -r requirements.txt
+      - name: smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: python tests/smoke_test.py
+      - name: audio devices (Windows)
+        if: runner.os == 'Windows'
+        run: python usb_audio.py --list

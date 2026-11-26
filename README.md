@@ -1,5 +1,7 @@
 # SampleScope
 
+[![smoke test](https://github.com/bmarcinb/SampleScope/actions/workflows/smoke.yml/badge.svg)](https://github.com/bmarcinb/SampleScope/actions/workflows/smoke.yml)
+
 **Your Akai MPC Sample's screen, pads and sound — in one browser tab.**
 No Remote Screen Viewer, no DAW. Mirror the screen, watch every pad hit light up, hear the MPC on your
 PC with ~7 ms latency, and skin the whole thing (VHS, Y2K desktop, synthwave, CRT, hi-fi, handheld LCD…).
@@ -22,9 +24,9 @@ Perfect for streaming, tutorials and recording beat videos.
 ## What you need
 
 - **Akai MPC Sample** on firmware **1.4 or later**, connected to your computer by **USB**.
-- **Windows 10 or 11** (the screen and pads parts may also work on macOS/Linux, untested).
-- **Python 3.10+** — get it from [python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*).
-- **Chrome or Edge** (they support Web MIDI, which shows your pads).
+- **Windows 10/11** or **macOS** (12 Monterey or newer).
+- **Python 3.10+** — from [python.org](https://www.python.org/downloads/) (on Windows tick *Add python.exe to PATH*; on a Mac, Homebrew's `python` works too).
+- **Chrome or Edge** (they support Web MIDI, which shows your pads — Safari doesn't).
 
 ## Set up the MPC Sample (once)
 
@@ -32,21 +34,31 @@ Perfect for streaming, tutorials and recording beat videos.
    The MPC shows an **Address** and a **Password** there. You need the password.
 2. Still in **MIDI Config**, set the **MIDI port** to **USB** (not External) — otherwise your pad hits never reach the computer —
    and turn **Pad MIDI In** on, so the pads in the page (and your keyboard) can play the MPC.
-3. Plug the MPC into the computer with a **USB data cable**. If Remote Screen says *Address: Not Connected*, see [Troubleshooting](#troubleshooting) — on Windows 10 it needs one driver fix, then **restart the MPC**.
+3. Plug the MPC into the computer with a **USB data cable**. If Remote Screen says *Address: Not Connected*, see [Troubleshooting](#troubleshooting) — on Windows 10 it needs one driver fix, then **restart the MPC**. Macs need no driver.
 
 ## Install & run
 
-1. Download this repo (**Code → Download ZIP**, then unzip) or `git clone` it.
-2. Double-click **`install.bat`** (installs the Python packages once).
-3. Double-click **`start.bat`**, type the Remote Screen password from the MPC, press Enter.
-4. Your browser opens **http://127.0.0.1:8765/** — the MPC screen, pads and controls. Allow MIDI when Chrome asks.
-   The sound starts playing through your computer at the same time.
+Download this repo (**Code → Download ZIP**, then unzip) or `git clone` it.
+
+**Windows**
+1. Double-click **`install.bat`** (installs the Python packages once).
+2. Double-click **`start.bat`**, type the Remote Screen password from the MPC, press Enter.
+
+**macOS**
+1. Double-click **`install.command`** (sets up a private Python environment in the folder, once).
+   The first time, macOS may say it's from an unidentified developer: **right-click → Open → Open**.
+2. Double-click **`start.command`**, type the Remote Screen password from the MPC, press Enter.
+3. When macOS asks whether **Terminal** may use the **microphone**, click **Allow** — that's how macOS guards every audio
+   input, including the MPC's USB audio. (Missed it? System Settings → Privacy & Security → Microphone → Terminal.)
+
+Your browser opens **http://127.0.0.1:8765/** — the MPC screen, pads and controls (on a Mac it picks Chrome or Edge).
+Allow MIDI when the browser asks. The sound starts playing through your computer at the same time.
 
 Prefer the command line?
 
 ```bash
-py -m pip install -r requirements.txt
-py screen_bridge.py 192.168.155.1 --password YOURPASSWORD
+python3 -m pip install -r requirements.txt          # Windows: py -m pip install -r requirements.txt
+python3 screen_bridge.py 192.168.155.1 --password YOURPASSWORD   # Windows: py screen_bridge.py ...
 ```
 
 > Always open the address the bridge prints, not `samplescope.html` as a file — browsers block the screen picture on a file page.
@@ -69,14 +81,15 @@ py screen_bridge.py 192.168.155.1 --password YOURPASSWORD
 
 ## Audio
 
-`start.bat` starts the audio automatically. It plays the MPC's **USB In 1/2** on your default output, using WASAPI exclusive mode
-for the lowest latency (other apps can't use that output while it runs — add `--audio-shared` to share it).
+The launcher starts the audio automatically. It plays the MPC's **USB In 1/2** on your default output. On Windows it uses
+WASAPI exclusive mode for the lowest latency (other apps can't use that output while it runs — add `--audio-shared` to share it).
+On macOS it uses Core Audio, which is low-latency and shares the output with other apps anyway.
 
-| Option (add after `start.bat` in a terminal, or after the command) | Effect |
+| Option (add after `start.bat` / `start.command` in a terminal, or after the command) | Effect |
 |---|---|
 | `--audio-out "Headphones"` | Pick the output by (part of) its name. `py usb_audio.py --list` shows the names. |
 | `--audio-blocksize 64` | Even lower latency. `256` if you hear dropouts. |
-| `--audio-shared` | Share the output with other apps (a few ms more latency). |
+| `--audio-shared` | Windows: share the output with other apps (a few ms more latency). |
 | `--audio-stats` | Print buffer/clock stats every 5 s. |
 | `--no-audio` | Screen and pads only. |
 
@@ -118,6 +131,9 @@ py -3.12 beat_player.py                              # play (Ctrl+C to stop); --
 | Clicking pads / keyboard doesn't play the MPC | MIDI Config → **Pad MIDI In: On**. Check **Play on** shows the MPC, and that no other app holds its MIDI output. |
 | Audio dropout messages | Use `--audio-blocksize 256`. |
 | Audio won't open | Another app holds the output in exclusive mode — use `--audio-shared` or close it. |
+| **Mac:** no sound | System Settings → Privacy & Security → **Microphone** → allow **Terminal**, then run `start.command` again. |
+| **Mac:** "unidentified developer" | Right-click the `.command` file → **Open** → **Open** (only needed the first time). |
+| **Mac:** pads don't show in Safari | Safari has no Web MIDI — open the address in Chrome or Edge. |
 
 ## How it works
 
