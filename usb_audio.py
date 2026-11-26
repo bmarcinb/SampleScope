@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""usb_audio.py - hear the MPC's USB audio on your computer: clean and low latency.
+
+The MPC Sample is a USB audio interface; its main mix arrives as the input "MPC Sample USB In 1/2"
+(the same In 1 / In 2 you'd use in FL Studio). This plays that input on your headphones/speakers,
+so you can turn the MPC's own volume down and still hear it on the PC.
+
+Why it sounds clean:
+  * The MPC and your PC's sound card run on two different clocks that drift apart slightly. A naive
+    pass-through clicks every so often. This keeps a tiny buffer between them and nudges the
+    playback speed (by at most 0.2 %, inaudible) to hold it steady, using smooth 4-point
+    interpolation, so there are no dropouts and no added harshness.
+  * It runs in its own process at high priority (the screen bridge starts it that way), so screen
+    decoding can never stall the audio.
+
+Install once (Windows):   py -m pip install sounddevice numpy
+List devices:             py usb_audio.py --list
+Run:                      py usb_audio.py
+Pick output:              py usb_audio.py --out "Headphones"
+Lower latency:            py usb_audio.py --blocksize 64      (raise to 256 if you hear dropouts)
+Shared mode:              py usb_audio.py --shared            (if exclusive won't open)
+Status every few seconds: py usb_audio.py --stats
+
+It plays audio only; it records nothing and sends nothing anywhere. Ctrl+C to stop.
+"""
+import argparse
+import sys
+import time
+
+import numpy as np
+
+
+# -------------------------------------------------------------------------------------------------
+# The core: a ring buffer between two clocks with gentle adaptive resampling (no sound-card code,
+# so it can be tested on its own).
+# -------------------------------------------------------------------------------------------------
+
+class DriftBridge:
+    """push() is called from the input callback, pull() from the output callback.
+
+    The read position is fractional. Each pull reads at ratio0 * (1 + corr) input frames per output
+    frame, where ratio0 = input rate / output rate and corr is a tiny correction (|corr| <= 0.2 %)
+    from a slow PI controller that keeps the buffer fill at `target` frames. Samples between input
+    frames come from 4-point, 3rd-order Hermite interpolation (flat in the audio band at these ratios).
+    """
+
+    MAX_CORR = 0.002
+
+    def __init__(self, chans, ratio0, target, fs_out, size=1 << 15):
+        self.N = size
+        self.mask = size - 1
+        self.buf = np.zeros((size, chans), dtype=np.float32)
+        self.w = 0                      # input frames written so far (monotonic int)
+        self.r = 0.0                    # read position in input frames (monotonic float)
+        self.ratio0 = float(ratio0)
+        self.target = float(target)
+        self.fs_out = float(fs_out)
+        self.fill_s = None              # smoothed fill
+        self.integ = 0.0
+        self.corr = 0.0
+        self.started = False
+        # speed control: lock on quickly for the first seconds, then hold very smoothly, so clock
+        # drift is caught fast and callback jitter can never turn into an audible warble afterwards
+        self.fast = (0.02, 0.15, 0.004, 1e-3)    # (fill smoothing, P gain, I gain, max change / s)
+        self.slow = (0.002, 0.03, 0.001, 5e-5)
+        self.lock_frames = int(8 * fs_out)
+        self.run_frames = 0
+        self.fade_n = int(0.15 * fs_out)   # 150 ms fade-in after (re)start
+        self.fade_pos = 0
+        self.dropouts = 0
+        self.resyncs = 0
+        self._taps = np.arange(-1, 3)
+        # grow the buffer a little after each dropout, up to max_target (adaptive latency)
+        self.grow = max(32, int(target) // 4)
+        self.max_target = 8192
+        # same nominal rate (only clock drift): 4-point Hermite is transparent there.
+        # different rates (e.g. 44.1k -> 48k): band-limited windowed-sinc with interpolated phases.
+        self.use_sinc = abs(self.ratio0 - 1.0) > 1e-3
+        if self.use_sinc:
+            self._build_sinc()
+
+    def _build_sinc(self, half=12, phases=256, beta=8.6):
+        fc = 0.92 * min(1.0, 1.0 / self.ratio0)        # cutoff as a fraction of the input Nyquist
+        k = np.arange(-half + 1, half + 1)              # taps relative to floor(pos): -11 .. 12
+        ph = np.arange(phases + 1) / phases             # fractional phase 0 .. 1 (inclusive)
+        t = k[None, :] - ph[:, None]                    # distance from each tap to the read point
+        win = np.i0(beta * np.sqrt(np.clip(1 - (t / half) ** 2, 0, 1))) / np.i0(beta)
+        h = fc * np.sinc(fc * t) * win
+        h /= h.sum(axis=1, keepdims=True)               # unity gain at DC for every phase
+        self._sk = k
+        self._st = h.astype(np.float32)                 # (phases+1, taps)
+        self._sphases = phases
+        self._shalf = half
+
+    def push(self, x):
+        n = len(x)
+        i = self.w & self.mask
+        first = min(n, self.N - i)
+        self.buf[i:i + first] = x[:first]
+        if first < n:
+            self.buf[:n - first] = x[first:]
+        self.w += n                     # publish after the data is in place
+
+    def pull(self, out):
+        frames = len(out)
+        w = self.w
+        fill = w - self.r
+        if not self.started:
+            if fill < self.target + 4:
+                out[:] = 0
+                return
+            self.started = True
+            self.r = w - self.target
+            fill = self.target
+            self.fill_s = fill
+            self.fade_pos = 0
+            self.run_frames = 0               # re-lock quickly after a (re)start; keep the learned drift
+        if fill > self.N - 4096:        # output stalled for a long time: jump back to the target
+            self.r = w - self.target
+            fill = self.target
+            self.fill_s = fill
+            self.resyncs += 1
+
+        # slow PI control of the read speed: hold the smoothed fill at the target. The speed may
+        # only change gently (slew limit), so callback jitter can't turn into an audible warble.
+        alpha, kp, ki, slew = self.fast if self.run_frames < self.lock_frames else self.slow
+        self.run_frames += frames
+        self.fill_s += alpha * (fill - self.fill_s)
+        err = (self.fill_s - self.target) / self.fs_out          # seconds of excess buffer
+        self.integ = min(max(self.integ + err * frames / self.fs_out, -2.0), 2.0)
+        want = min(max(kp * err + ki * self.integ, -self.MAX_CORR), self.MAX_CORR)
+        lim = slew * frames / self.fs_out
+        self.corr += min(max(want - self.corr, -lim), lim)
+        step = self.ratio0 * (1.0 + self.corr)
+
+        need = step * frames + (self._shalf + 2 if self.use_sinc else 3)
+        if fill < need:                 # not enough input (input stalled): silence, bigger buffer, re-prime
+            out[:] = 0
+            self.started = False
+            self.dropouts += 1
+            self.target = min(self.target + self.grow, self.max_target)
+            return
+
+        pos = self.r + step * np.arange(frames)
+        i0 = np.floor(pos)
+        frac = pos - i0
+        if self.use_sinc:
+            p = frac * self._sphases
+            pi = np.minimum(p.astype(np.int64), self._sphases - 1)
+            pf = (p - pi).astype(np.float32)[:, None]
+            coef = self._st[pi] * (1 - pf) + self._st[pi + 1] * pf            # (frames, taps)
+            idx = (i0.astype(np.int64)[:, None] + self._sk) & self.mask
+            out[:] = np.einsum("ft,ftc->fc", coef, self.buf[idx])
+        else:
+            f = frac.astype(np.float32)[:, None]
+            idx = (i0.astype(np.int64)[:, None] + self._taps) & self.mask
+            y = self.buf[idx]                                     # (frames, 4, chans)
+            ym1, y0, y1, y2 = y[:, 0], y[:, 1], y[:, 2], y[:, 3]
+            c1 = 0.5 * (y1 - ym1)
+            c2 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2
+            c3 = 0.5 * (y2 - ym1) + 1.5 * (y0 - y1)
+            out[:] = ((c3 * f + c2) * f + c1) * f + y0
+        self.r += step * frames
+
+        if self.fade_pos < self.fade_n:                           # fade in after a (re)start
+            g = np.clip((self.fade_pos + np.arange(frames, dtype=np.float32)) / self.fade_n, 0, 1)
+            out *= g[:, None]
+            self.fade_pos += frames
+
+
+# -------------------------------------------------------------------------------------------------
+# Sound-card side
+# -------------------------------------------------------------------------------------------------
+
+def list_devices(sd):
+    print(sd.query_devices())
+    print("\nHost APIs:")
+    for i, a in enumerate(sd.query_hostapis()):
+        print("  [%d] %-14s default out: %s" % (i, a["name"], a["default_output_device"]))
+
+
+def wasapi_api(sd):
+    for i, a in enumerate(sd.query_hostapis()):
+        if "WASAPI" in a["name"]:
+            return i
+    return None
+
+
+def find(sd, name, kind, api=None):
+    want_in = kind == "input"
+    for i, d in enumerate(sd.query_devices()):
+        if api is not None and d["hostapi"] != api:
+            continue
+        chans = d["max_input_channels"] if want_in else d["max_output_channels"]
+        if chans > 0 and name.lower() in d["name"].lower():
+            return i
+    return None
+
+
+def resolve(sd, inp, out):
+    api = wasapi_api(sd)                 # WASAPI: low latency + exclusive mode on Windows
+    in_idx = find(sd, inp, "input", api)
+    if in_idx is None:
+        in_idx = find(sd, inp, "input")
+    if in_idx is None:
+        raise SystemExit('No input matching %r. Run "py usb_audio.py --list". Is the MPC connected by USB?' % inp)
+    if out:
+        out_idx = find(sd, out, "output", api)
+        if out_idx is None:
+            out_idx = find(sd, out, "output")
+    elif api is not None and sd.query_hostapis()[api]["default_output_device"] >= 0:
+        out_idx = sd.query_hostapis()[api]["default_output_device"]
+    else:
+        out_idx = sd.default.device[1]
+    if out_idx is None or out_idx < 0:
+        raise SystemExit('No output matching %r. Run "py usb_audio.py --list".' % (out or "default"))
+    return in_idx, out_idx
+
+
+def raise_priority():
+    """High process priority on Windows so nothing else starves the audio callbacks."""
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetPriorityClass(k.GetCurrentProcess(), 0x00000080)      # HIGH_PRIORITY_CLASS
+        return True
+    except Exception:
+        return False
+
+
+def open_stream(sd, kind, device, sr, chans, blocksize, exclusive, callback):
+    """Open an input or output stream, exclusive first if asked; fall back to shared."""
+    cls = sd.InputStream if kind == "in" else sd.OutputStream
+    tries = []
+    if exclusive:
+        try:
+            tries.append(("exclusive", sd.WasapiSettings(exclusive=True)))
+        except Exception:
+            pass
+    tries.append(("shared", None))
+    last = None
+    for mode, extra in tries:
+        try:
+            s = cls(device=device, samplerate=sr, channels=chans, blocksize=blocksize, dtype="float32",
+                    latency="low", callback=callback, extra_settings=extra)
+            return s, mode
+        except Exception as e:
+            last = e
+    raise last
+
+
+def pick_rates(sd, in_idx, out_idx, chans, exclusive):
+    """Use one rate for both sides when the output accepts the MPC's rate (no resampling at all
+    apart from drift); otherwise each side runs at its own rate and the bridge converts."""
+    fs_in = int(sd.query_devices(in_idx)["default_samplerate"])
+    extra = None
+    if exclusive:
+        try:
+            extra = sd.WasapiSettings(exclusive=True)
+        except Exception:
+            extra = None
+    try:
+        sd.check_output_settings(device=out_idx, samplerate=fs_in, channels=chans, dtype="float32",
+                                 extra_settings=extra)
+        return fs_in, fs_in
+    except Exception:
+        return fs_in, int(sd.query_devices(out_idx)["default_samplerate"])
+
+
+def run(args):
+    import sounddevice as sd
+    in_idx, out_idx = resolve(sd, args.inp, args.out)
+    di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
+    chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
+    exclusive = not args.shared
+    fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, exclusive)
+    bs = args.blocksize
+    target = bs + int(bs * fs_in / fs_out) + args.margin       # one block each side + safety margin
+    bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out)
+    prio = raise_priority()
+
+    def on_in(indata, frames, t, status):
+        bridge.push(indata[:, :chans])
+
+    def on_out(outdata, frames, t, status):
+        bridge.pull(outdata)
+        if args.gain != 1.0:
+            outdata *= args.gain
+
+    si, mode_in = open_stream(sd, "in", in_idx, fs_in, chans, bs, exclusive, on_in)
+    so, mode_out = open_stream(sd, "out", out_idx, fs_out, chans, bs, exclusive, on_out)
+    with si, so:
+        lat_ms = 1000.0 * (si.latency + so.latency) + 1000.0 * target / fs_in
+        print("MPC audio -> your output   [clean: drift-corrected, %s in / %s out%s]"
+              % (mode_in, mode_out, ", high priority" if prio else ""), flush=True)
+        print("  in : [%d] %s @ %d Hz" % (in_idx, di["name"], fs_in), flush=True)
+        print("  out: [%d] %s @ %d Hz" % (out_idx, do["name"], fs_out), flush=True)
+        print("  %d ch, block %d, buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
+              % (chans, bs, target, lat_ms), flush=True)
+        seen = 0
+        t_stats = time.time()
+        while True:
+            time.sleep(0.25)
+            if bridge.dropouts != seen:
+                seen = bridge.dropouts
+                print("  audio dropout #%d — if these keep coming, use a larger --blocksize (e.g. %d)"
+                      % (seen, bs * 2), flush=True)
+            if args.stats and time.time() - t_stats > 5:
+                t_stats = time.time()
+                print("  stats: fill %.0f / %d frames, clock correction %+.0f ppm, dropouts %d"
+                      % (bridge.fill_s or 0, target, bridge.corr * 1e6, bridge.dropouts), flush=True)
+
+
+def run_tight(args):
+    """Old single full-duplex path: lowest possible latency, but no drift correction (may click)."""
+    import sounddevice as sd
+    in_idx, out_idx = resolve(sd, args.inp, args.out)
+    di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
+    chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
+    sr = int(di["default_samplerate"])
+    extra = None if args.shared else sd.WasapiSettings(exclusive=True)
+    raise_priority()
+
+    def cb(indata, outdata, frames, t, status):
+        outdata[:] = indata[:, :chans] * args.gain
+
+    with sd.Stream(device=(in_idx, out_idx), samplerate=sr, blocksize=args.blocksize, channels=chans,
+                   dtype="float32", latency="low", callback=cb, extra_settings=extra) as s:
+        print("MPC audio -> your output   [tight full-duplex, no drift correction]  latency %.1f ms"
+              % (1000.0 * sum(s.latency)), flush=True)
+        while True:
+            time.sleep(0.5)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--list", action="store_true", help="list audio devices and exit")
+    ap.add_argument("--in", dest="inp", default="MPC Sample", help='input name (default "MPC Sample")')
+    ap.add_argument("--out", dest="out", default=None, help="output name (default: system output)")
+    ap.add_argument("--blocksize", type=int, default=128, help="frames per block (default 128)")
+    ap.add_argument("--margin", type=int, default=64, help="extra buffer frames against dropouts (default 64)")
+    ap.add_argument("--shared", action="store_true", help="WASAPI shared instead of exclusive")
+    ap.add_argument("--exclusive", action="store_true", help=argparse.SUPPRESS)   # the default; kept for old commands
+    ap.add_argument("--safe", action="store_true", help=argparse.SUPPRESS)        # old flag; clean mode is the default now
+    ap.add_argument("--tight", action="store_true", help="old full-duplex path: lowest latency, may click")
+    ap.add_argument("--gain", type=float, default=1.0, help="output gain (default 1.0)")
+    ap.add_argument("--stats", action="store_true", help="print buffer/clock stats every 5 s")
+    args = ap.parse_args()
+
+    try:
+        import sounddevice as sd
+    except Exception as e:
+        sys.exit("audio off — sounddevice could not load (install: py -m pip install sounddevice numpy): %s" % e)
+    if args.list:
+        return list_devices(sd)
+    try:
+        (run_tight if args.tight else run)(args)
+    except KeyboardInterrupt:
+        print("\nstopped")
+    except SystemExit:
+        raise
+    except Exception as e:
+        sys.exit("audio error: %s\nTry --shared, a larger --blocksize, or --out with your device name." % e)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SampleScope</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Orbitron:wght@500;700&family=Press+Start+2P&family=Bebas+Neue&display=swap" rel="stylesheet">
+<script>
+  // apply the saved/URL theme before first paint so there is no flash of the default look
+  try {
+    var t = new URLSearchParams(location.search).get("theme") || localStorage.getItem("samplescope-theme") || "default";
+    document.documentElement.dataset.theme = t;
+  } catch (e) { document.documentElement.dataset.theme = "default"; }
+</script>
+<style>
+  /* --glow is animatable (0..1): how lit a pad is. Registered so the fade-out can transition. */
+  @property --glow { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+  :root {
+    --bg: #0d0d0f;
+    --panel: #17171b;
+    --line: #2a2a31;
+    --text: #e9e9ee;
+    --dim: #8a8a96;
+    --pad: #232329;
+    --pad-edge: #34343c;
+    --pad-hi: #3a3a44;            /* rubber highlight */
+    --pad-base: #26262d;          /* rubber body */
+    --pad-lo: #17171c;            /* rubber shadow side */
+    --hit: 255, 70, 40;           /* pad glow colour (r,g,b) */
+    --accent: #ff4628;
+    --ok: #3ddc84;
+    --warn: #ffb020;
+    --radius: 10px;
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --label-size: 11px;
+    /* fine grain used for the rubber texture and the VHS noise */
+    --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+
+  /* ---- Mindgrinder: bone, ash and blood, through a worn VHS tape ---- */
+  html[data-theme="mindgrinder"] {
+    --bg: #050505;
+    --panel: #0d0c0b;
+    --line: #2a2623;
+    --text: #e8e2d6;
+    --dim: #8e877b;
+    --pad: #191817;
+    --pad-edge: #2e2a27;
+    --pad-hi: #34302d;
+    --pad-base: #1b1a19;
+    --pad-lo: #0a0909;
+    --hit: 214, 18, 24;
+    --accent: #d8121a;
+    --ok: #a6e07c;
+    --warn: #e6c15a;
+    --radius: 6px;
+    --font: "VT323", var(--mono);
+    --mono: "VT323", ui-monospace, monospace;
+    --label-size: 15px;
+  }
+
+  body.obs { --bg: #00ff00; }    /* chroma key background for OBS: add ?obs to the URL */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.4 var(--font);
+    display: flex; flex-direction: column; min-height: 100vh;
+  }
+  html[data-theme="mindgrinder"] body { font-size: 18px; letter-spacing: .02em; }
+
+  header {
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+    position: relative; z-index: 60;
+  }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; letter-spacing: .04em; }
+  header h1 b { color: var(--accent); }
+  .brandlogo { display: none; height: 58px; width: auto; margin: -6px 6px -6px 0; }
+  html[data-theme="mindgrinder"] .brandlogo { display: block; height: 92px; margin: -12px 10px -12px -4px; filter: drop-shadow(-1px 0 0 rgba(255, 0, 60, .55)) drop-shadow(1px 0 0 rgba(0, 220, 255, .45)); }
+  html[data-theme="mindgrinder"] .status { font-size: 17px; }
+  html[data-theme="mindgrinder"] .screen .cap h2 { font-size: 18px; font-weight: 400; }
+  html[data-theme="mindgrinder"] .screen .cap .st { font-size: 16px; }
+  html[data-theme="mindgrinder"] .knob .kname { font-size: 17px; }
+  html[data-theme="mindgrinder"] .knob .kval, html[data-theme="mindgrinder"] .hint { font-size: 15px; }
+  html[data-theme="mindgrinder"] .screen .off { font-size: 17px; }
+  html[data-theme="mindgrinder"] header h1 { display: none; }
+
+  /* header controls: bevelled, not flat */
+  select, button {
+    color: var(--text); font: inherit; cursor: pointer;
+    border: 1px solid var(--pad-edge); border-radius: 6px; padding: 5px 10px;
+    background: linear-gradient(180deg, var(--pad-hi), var(--pad-lo));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(0,0,0,.6), 0 2px 4px rgba(0,0,0,.35);
+  }
+  button:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,.6); }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  html[data-theme="mindgrinder"] select, html[data-theme="mindgrinder"] button { border-radius: 2px; padding: 2px 10px; text-transform: uppercase; }
+
+  .status { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.flash { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .spacer { flex: 1; }
+
+  /* ---- Layout: a grid by default; free positions once you move something ---- */
+  main {
+    position: relative; flex: 1; display: grid; gap: 16px; padding: 28px 16px 16px;
+    grid-template-columns: minmax(280px, 560px) minmax(240px, 1fr);
+    grid-template-areas: "screen knobs" "pads log" "meters log";
+    align-items: start; z-index: 1;
+  }
+  #p-screen { grid-area: screen; } #p-pads { grid-area: pads; } #p-meters { grid-area: meters; }
+  #p-knobs { grid-area: knobs; } #p-log { grid-area: log; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-areas: "screen" "pads" "meters" "knobs" "log"; }
+  }
+  main.free { display: block; }
+  main.free .panel { position: absolute; margin: 0; }
+  .panel { position: relative; min-width: 0; }
+
+  body.compact header, body.compact #p-knobs, body.compact #p-log, body.compact #p-meters,
+  body.compact .screen .cap { display: none; }
+  .exitc { display: none; position: fixed; top: 12px; right: 12px; z-index: 90; opacity: 0; transition: opacity .35s; }
+  body.compact .exitc { display: block; }
+  body.compact.mousey .exitc, .exitc:hover, .exitc:focus-visible { opacity: 1; }
+  body.compact main:not(.free) { grid-template-columns: minmax(280px, 560px); grid-template-areas: "screen" "pads"; justify-content: center; }
+
+  /* edit (move) mode: a grab bar on top, a resize corner bottom-right */
+  .panel .grip, .panel .sizer { display: none; }
+  body.editing .panel { outline: 1px dashed var(--accent); outline-offset: 5px; }
+  body.editing .panel .grip {
+    display: flex; align-items: center; gap: 6px; position: absolute; left: -6px; top: -27px; height: 21px;
+    padding: 0 9px; font: 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+    background: var(--accent); color: #0b0b0b; border-radius: 4px 4px 0 0; cursor: grab;
+    user-select: none; touch-action: none; z-index: 20;
+  }
+  body.editing .panel .grip:active { cursor: grabbing; }
+  body.editing .panel .sizer {
+    display: block; position: absolute; right: -11px; bottom: -11px; width: 18px; height: 18px;
+    background: var(--accent); clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    cursor: nwse-resize; touch-action: none; z-index: 20;
+  }
+  body.editing .pad, body.editing .screen .frame { cursor: default; }
+
+  /* ---- MPC screen ---- */
+  .screen .frame {
+    position: relative; background: #000; border: 1px solid var(--pad-edge);
+    border-radius: var(--radius); overflow: hidden; aspect-ratio: 320 / 240;
+    box-shadow: 0 0 0 4px rgba(0,0,0,.35), 0 10px 30px rgba(0,0,0,.5);
+  }
+  .screen img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .screen .frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; display: none; }
+  .screen .off {
+    position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px;
+    align-items: center; justify-content: center; text-align: center; padding: 16px;
+    color: var(--dim); font-size: 12px; line-height: 1.5;
+  }
+  .screen .off code { color: var(--text); background: var(--pad); padding: 1px 5px; border-radius: 4px; }
+  .screen.live .off { display: none; }
+  .screen .cap { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 6px; }
+  .screen .cap h2 { font-size: 12px; margin: 0; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+  .screen .cap .st { font-size: 11px; color: var(--dim); }
+  .screen.live .cap .st { color: var(--ok); }
+
+  /* ---- Pads: moulded rubber, lit from inside on a hit ---- */
+  .pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 4px 2px 6px; }
+  .pad {
+    position: relative; aspect-ratio: 1; border-radius: var(--radius); overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 9px; user-select: none; cursor: pointer; isolation: isolate;
+    border: 1px solid var(--pad-edge);
+    background:
+      radial-gradient(115% 115% at 50% 48%,
+        rgba(var(--hit), calc(var(--glow) * 1)) 0%,
+        rgba(var(--hit), calc(var(--glow) * .62)) 42%,
+        rgba(var(--hit), calc(var(--glow) * .18)) 78%,
+        rgba(var(--hit), 0) 100%),
+      radial-gradient(140% 85% at 50% -8%, var(--pad-hi), rgba(0,0,0,0) 62%),
+      linear-gradient(180deg, var(--pad-base), var(--pad-lo));
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.08),
+      inset 0 -7px 12px rgba(0,0,0,.5),
+      inset 0 0 0 1px rgba(0,0,0,.4),
+      0 3px 0 rgba(0,0,0,.7),
+      0 7px 16px rgba(0,0,0,.45),
+      0 0 calc(3px + 36px * var(--glow)) rgba(var(--hit), calc(var(--glow) * .75));
+    transition: --glow .38s ease-out, transform .09s ease-out;
+  }
+  .pad::before {                       /* rubber grain */
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background-image: var(--noise); background-size: 180px; opacity: .16; mix-blend-mode: overlay;
+  }
+  .pad::after {                        /* the finger dish moulded into the pad */
+    content: ""; position: absolute; inset: 11%; z-index: -1; pointer-events: none;
+    border-radius: calc(var(--radius) * .7);
+    box-shadow: inset 0 2px 3px rgba(0,0,0,.45), inset 0 -1px 0 rgba(255,255,255,.05), 0 1px 0 rgba(255,255,255,.035);
+  }
+  .pad.down {
+    transform: translateY(2px) scale(.985);
+    transition: --glow 0s, transform 0s;
+    box-shadow:
+      inset 0 3px 8px rgba(0,0,0,.55),
+      inset 0 0 0 1px rgba(0,0,0,.4),
+      0 1px 0 rgba(0,0,0,.7),
+      0 0 calc(3px + 36px * var(--glow)) rgba(var(--hit), calc(var(--glow) * .75));
+  }
+  .pad .num { font: var(--label-size)/1.1 var(--mono); color: var(--dim); display: flex; justify-content: space-between; }
+  .pad.down .num { color: rgba(255, 255, 255, .9); }
+  .pad .name { font-weight: 600; font-size: 13px; text-shadow: 0 1px 2px #000; }
+  .pad .vel {
+    position: absolute; left: 0; bottom: 0; height: 3px; width: 0;
+    background: rgba(var(--hit), .95); transition: width .4s ease-out;
+  }
+  .pad.learn { outline: 2px dashed var(--warn); outline-offset: 2px; }
+  .pad .count { font-variant-numeric: tabular-nums; }
+  html[data-theme="mindgrinder"] .pad .name { font-size: 18px; text-transform: uppercase; }
+
+  /* ---- Meters, cards, log ---- */
+  .meters { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .meter { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .meter .label { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  .meter .value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  html[data-theme="mindgrinder"] .meter .label { font-size: 15px; }
+  html[data-theme="mindgrinder"] .meter .value { font-size: 30px; font-weight: 400; }
+  .bar { height: 6px; background: var(--pad); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { font-size: 12px; margin: 0 0 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+  html[data-theme="mindgrinder"] .card, html[data-theme="mindgrinder"] .meter { border-radius: 2px; }
+  html[data-theme="mindgrinder"] .card h2 { font-size: 16px; font-weight: 400; }
+  .knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+  .knob { text-align: center; }
+  .knob svg { width: 64px; height: 64px; display: block; margin: 0 auto; }
+  .knob .kname { font-size: 12px; }
+  .knob .kval { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .empty { color: var(--dim); font-size: 13px; grid-column: 1 / -1; }
+  html[data-theme="mindgrinder"] .empty { font-size: 17px; }
+  .log { font: 12px/1.5 var(--mono); color: var(--dim); height: 220px; overflow-y: auto; white-space: pre; margin: 0; }
+  html[data-theme="mindgrinder"] .log { font-size: 16px; line-height: 1.15; }
+  .log .n { color: var(--text); }
+  .hint { font-size: 12px; color: var(--dim); margin-top: 10px; }
+  kbd { background: var(--pad); border: 1px solid var(--pad-edge); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+
+  /* ---- VHS layer (Mindgrinder) ---- */
+  .vhs, .osd, .watermark { display: none; }
+  html[data-theme="mindgrinder"] .vhs, html[data-theme="mindgrinder"] .osd,
+  html[data-theme="mindgrinder"] .watermark { display: block; }
+  .vhs { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
+  .vhs.lines { background: repeating-linear-gradient(0deg, rgba(0,0,0,.30) 0 1px, rgba(0,0,0,0) 1px 3px); }
+  .vhs.grain {
+    inset: -60%; background-image: var(--noise); background-size: 220px; opacity: .085;
+    mix-blend-mode: screen; animation: vhs-grain .45s steps(5) infinite;
+  }
+  .vhs.track {
+    inset: auto 0 auto 0; height: 9vh; top: -12vh;
+    background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.05) 35%, rgba(230,240,255,.10) 50%, rgba(255,255,255,.03) 70%, rgba(255,255,255,0));
+    animation: vhs-track 9s linear infinite;
+  }
+  .vhs.vignette { background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(0,0,0,.72) 100%); }
+  html[data-theme="mindgrinder"] main { animation: vhs-jitter 6s steps(1) infinite; }
+  .watermark {
+    position: fixed; left: 50%; top: 55%; width: min(80vw, 900px); transform: translate(-50%, -50%);
+    opacity: .045; pointer-events: none; z-index: 0;
+  }
+  .osd {
+    position: fixed; z-index: 71; pointer-events: none; font: 30px/1 "VT323", monospace; color: #f1ece2;
+    text-shadow: -2px 0 rgba(255, 0, 60, .55), 2px 0 rgba(0, 220, 255, .45), 0 0 6px rgba(255,255,255,.25);
+  }
+  .osd.tl { left: 26px; bottom: 22px; }
+  .osd.tr { right: 26px; bottom: 22px; }
+  .osd .blink { animation: vhs-blink 1.1s steps(1) infinite; }
+  html[data-theme="mindgrinder"] h2, html[data-theme="mindgrinder"] .meter .value, html[data-theme="mindgrinder"] .pad .num {
+    text-shadow: -1px 0 rgba(255, 0, 60, .5), 1px 0 rgba(0, 220, 255, .4);
+  }
+  html[data-theme="mindgrinder"] .screen img { filter: url(#vhs-split) contrast(1.12) saturate(1.15) brightness(1.04); }
+  html[data-theme="mindgrinder"] .screen .frame { border-color: #3a3530; box-shadow: 0 0 0 4px #000, 0 0 24px rgba(232, 226, 214, .08); }
+  html[data-theme="mindgrinder"] .screen .frame::after {
+    display: block;
+    background:
+      repeating-linear-gradient(0deg, rgba(0,0,0,.38) 0 1px, rgba(0,0,0,0) 1px 3px),
+      radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(0,0,0,.6) 100%);
+  }
+  @keyframes vhs-grain { 0% { transform: translate(0,0) } 20% { transform: translate(-4%,3%) } 40% { transform: translate(3%,-2%) } 60% { transform: translate(-2%,-4%) } 80% { transform: translate(4%,2%) } }
+  @keyframes vhs-track { 0% { top: -12vh } 55% { top: 112vh } 100% { top: 112vh } }
+  @keyframes vhs-blink { 0% { opacity: 1 } 50% { opacity: 0 } }
+  @keyframes vhs-jitter { 0%, 91%, 100% { transform: none } 92% { transform: translateX(2px) } 93% { transform: translateX(-3px) skewX(.4deg) } 94% { transform: translateX(1px) } }
+  @media (prefers-reduced-motion: reduce) {
+    .vhs.grain, .vhs.track, .osd .blink, html[data-theme="mindgrinder"] main { animation: none; }
+  }
+</style>
+<link rel="stylesheet" href="assets/themes.css">
+</head>
+<body>
+<!-- red/blue channel split for the VHS look (used by the Mindgrinder theme on the MPC screen) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="vhs-split" x="-3%" y="0" width="106%" height="100%" color-interpolation-filters="sRGB">
+    <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+    <feOffset in="r" dx="-1.4" result="r2"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>
+    <feOffset in="b" dx="1.4" result="b2"/>
+    <feBlend in="r2" in2="g" mode="screen" result="rg"/>
+    <feBlend in="rg" in2="b2" mode="screen"/>
+  </filter>
+  <!-- maps brightness to the 4 greens of a 1989 handheld LCD (used by the Pocket LCD theme) -->
+  <filter id="pocket-lcd" color-interpolation-filters="sRGB">
+    <feColorMatrix type="matrix" values=".299 .587 .114 0 0  .299 .587 .114 0 0  .299 .587 .114 0 0  0 0 0 1 0"/>
+    <feComponentTransfer>
+      <feFuncR type="discrete" tableValues=".059 .188 .545 .608"/>
+      <feFuncG type="discrete" tableValues=".22 .384 .675 .737"/>
+      <feFuncB type="discrete" tableValues=".059 .188 .059 .059"/>
+    </feComponentTransfer>
+  </filter>
+</svg>
+<img class="watermark" src="assets/mindgrinder.png" alt="" onerror="this.remove()">
+<div class="fx fx-hills"></div><div class="fx fx-sun"></div><div class="fx fx-grid"></div>
+<div class="vhs lines"></div><div class="vhs grain"></div><div class="vhs track"></div><div class="vhs vignette"></div>
+<div class="osd tl"><span class="blink">PLAY ▶</span></div>
+<div class="osd tr">SP <span id="osdTime">0:00:00</span></div>
+
+<header>
+  <img class="brandlogo" src="assets/mindgrinder.png" alt="Mindgrinder" onerror="this.remove()">
+  <h1><b>Sample</b>Scope</h1>
+  <select id="input" title="MIDI input"><option>no MIDI inputs</option></select>
+  <span class="status"><span class="dot" id="dot"></span><span id="statusText">starting…</span></span>
+  <span class="spacer"></span>
+  <select id="themeSel" title="Theme">
+    <option value="default">Theme: Studio (default)</option>
+    <option value="mindgrinder">Theme: Mindgrinder VHS</option>
+    <option value="luna">Theme: Luna 2001 (XP-style)</option>
+    <option value="neon">Theme: Neon Grid</option>
+    <option value="amber">Theme: Amber CRT</option>
+    <option value="hifi">Theme: Hi-Fi 1977</option>
+    <option value="pocket">Theme: Pocket LCD</option>
+  </select>
+  <button id="editBtn" title="Drag the panels by their tab, resize from the corner">Move</button>
+  <button id="layoutResetBtn" title="Put every panel back where it started">Reset layout</button>
+  <button id="learnBtn" title="Click a pad here, then hit the pad on the MPC">Learn pads</button>
+  <button id="resetBtn" title="Clear hit counters">Reset counts</button>
+  <button id="compactBtn" title="Only the screen and pads (good for streaming). Press Esc to toggle.">Compact</button>
+</header>
+<!-- the way back out of compact view: shows while the mouse moves, hides for clean recordings -->
+<button id="exitCompact" class="exitc" title="Leave compact view (Esc)">⤢ Exit compact</button>
+
+<main id="main">
+  <section class="panel" id="p-screen" data-id="screen" data-title="MPC Screen">
+    <div class="grip">⠿ Screen</div>
+    <div class="screen" id="screen">
+      <div class="cap"><h2>MPC screen</h2><span class="st" id="screenSt">off</span></div>
+      <div class="frame">
+        <img id="screenImg" alt="">
+        <div class="off" id="screenOff">
+          <div>Screen bridge not found.</div>
+          <div>Start the bridge, then open the address it prints
+            (<code>http://127.0.0.1:8765/</code>) — not this file.</div>
+        </div>
+      </div>
+    </div>
+    <div class="sizer" title="Resize"></div>
+  </section>
+
+  <section class="panel" id="p-pads" data-id="pads" data-title="Pads">
+    <div class="grip">⠿ Pads</div>
+    <div class="pads" id="pads"></div>
+    <div class="sizer" title="Resize"></div>
+  </section>
+
+  <section class="panel" id="p-meters" data-id="meters" data-title="Meters">
+    <div class="grip">⠿ Meters</div>
+    <div class="meters">
+      <div class="meter"><div class="label">Last velocity</div><div class="value" id="lastVel">–</div><div class="bar"><i id="velBar"></i></div></div>
+      <div class="meter"><div class="label">Hits / min</div><div class="value" id="hpm">0</div><div class="bar"><i id="hpmBar"></i></div></div>
+      <div class="meter"><div class="label">Tempo (clock)</div><div class="value" id="bpm">–</div><div class="label" id="transport">stopped</div></div>
+    </div>
+    <div class="sizer" title="Resize"></div>
+  </section>
+
+  <section class="panel card" id="p-knobs" data-id="knobs" data-title="Knobs &amp; controls">
+    <div class="grip">⠿ Knobs</div>
+    <h2>Knobs &amp; controls (MIDI CC)</h2>
+    <div class="knobs" id="knobs"><div class="empty">Turn a knob on the MPC. Anything it sends as CC appears here.</div></div>
+    <div class="sizer" title="Resize"></div>
+  </section>
+
+  <section class="panel card" id="p-log" data-id="log" data-title="MIDI log">
+    <div class="grip">⠿ MIDI log</div>
+    <h2>MIDI log</h2>
+    <pre class="log" id="log"></pre>
+    <div class="hint">
+      No MPC handy? Keys <kbd>1 2 3 4</kbd> <kbd>Q W E R</kbd> <kbd>A S D F</kbd> <kbd>Z X C V</kbd> play the pads,
+      <kbd>Shift</kbd> for a soft hit. <kbd>Esc</kbd> toggles compact view. Add <code>?obs</code> for a green background,
+      <code>?theme=mindgrinder</code> to pick a theme.
+    </div>
+    <div class="sizer" title="Resize"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+// ---- Pad layout ---------------------------------------------------------------------------------
+// MPC Sample: chromatic, pad 1 = note 36 (C1) ... pad 16 = note 51. Listed top row first
+// (pads 13-16, 9-12, 5-8, 1-4), as on the hardware. "Learn pads" overrides this per device.
+const DEFAULT_LAYOUT = [13, 9, 5, 1].flatMap(first => [0, 1, 2, 3].map(k => ({ pad: first + k, note: 35 + first + k })));
+const KEYS = ["1","2","3","4","q","w","e","r","a","s","d","f","z","x","c","v"];
+const STORE = "mpc-pad-display-v2";
+
+function load() {
+  try {
+    const v2 = JSON.parse(localStorage.getItem(STORE));
+    if (v2) return v2;
+    const v1 = JSON.parse(localStorage.getItem("mpc-pad-display-v1")) || {};
+    return { names: v1.names, ccNames: v1.ccNames, input: v1.input };   // drop the old layout
+  } catch (e) { return {}; }
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ layout, names, ccNames, input: selectedName })); } catch (e) {}
+}
+
+const saved = load();
+let layout = Array.isArray(saved.layout) && saved.layout.length === 16 ? saved.layout : DEFAULT_LAYOUT.map(p => ({ ...p }));
+let names = saved.names || {};      // pad number -> label
+let ccNames = saved.ccNames || {};  // cc number -> label
+let selectedName = saved.input || "";
+
+const $ = id => document.getElementById(id);
+const padsEl = $("pads"), knobsEl = $("knobs"), logEl = $("log");
+const padEls = [];
+const counts = new Array(16).fill(0);
+let learnIndex = -1;
+
+// ---- Build pads ---------------------------------------------------------------------------------
+function buildPads() {
+  padsEl.innerHTML = "";
+  padEls.length = 0;
+  layout.forEach((p, i) => {
+    const el = document.createElement("div");
+    el.className = "pad";
+    el.innerHTML = `<div class="num"><span>PAD ${p.pad}</span><span class="note">${noteName(p.note)}</span></div>
+      <div class="name"></div><div class="num"><span></span><span class="count">0</span></div><div class="vel"></div>`;
+    el.querySelector(".name").textContent = names[p.pad] || "";
+    el.addEventListener("click", () => onPadClick(i));
+    el.addEventListener("dblclick", () => renamePad(i));
+    padsEl.appendChild(el);
+    padEls.push(el);
+  });
+}
+
+function noteName(n) {
+  const nm = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"][n % 12];
+  return `${nm}${Math.floor(n / 12) - 2} · ${n}`;  // MPC/Akai octave numbering (36 = C1)
+}
+
+function renamePad(i) {
+  const p = layout[i];
+  const v = prompt(`Name for pad ${p.pad} (e.g. Kick):`, names[p.pad] || "");
+  if (v === null) return;
+  names[p.pad] = v.trim();
+  padEls[i].querySelector(".name").textContent = names[p.pad];
+  save();
+}
+
+// ---- Hits ---------------------------------------------------------------------------------------
+const hitTimes = [];
+const timers = new Map();
+
+function padIndexForNote(note) { return layout.findIndex(p => p.note === note); }
+
+function hit(note, velocity) {
+  if (learnIndex >= 0) {                       // learn mode: assign this note to the selected pad
+    const other = padIndexForNote(note);
+    if (other >= 0 && other !== learnIndex) layout[other].note = layout[learnIndex].note;  // swap
+    layout[learnIndex].note = note;
+    save();
+    const next = learnIndex + 1 < 16 ? learnIndex + 1 : -1;
+    buildPads();
+    setLearn(next);
+  }
+  const i = padIndexForNote(note);
+  $("lastVel").textContent = velocity;
+  $("velBar").style.width = (velocity / 127 * 100) + "%";
+  hitTimes.push(performance.now());
+  flashDot();
+  if (i < 0) return;
+  const el = padEls[i];
+  const a = 0.25 + 0.75 * (velocity / 127);
+  el.classList.add("down");                      // .down makes --glow change instantly
+  el.style.setProperty("--glow", a.toFixed(3));  // the CSS lights the rubber from inside
+  el.querySelector(".vel").style.width = (velocity / 127 * 100) + "%";
+  counts[i]++;
+  el.querySelector(".count").textContent = counts[i];
+  clearTimeout(timers.get(i));
+  timers.set(i, setTimeout(() => release(note), 900));   // safety if no note-off arrives
+}
+
+function release(note) {
+  const i = padIndexForNote(note);
+  if (i < 0) return;
+  const el = padEls[i];
+  clearTimeout(timers.get(i));
+  el.classList.remove("down");                   // back to the normal transition, so it fades out
+  el.style.setProperty("--glow", "0");
+  el.querySelector(".vel").style.width = "0";
+}
+
+function pressure(note, value) {                 // poly aftertouch: brightness follows pressure
+  const i = padIndexForNote(note);
+  if (i < 0 || !padEls[i].classList.contains("down")) return;
+  const a = 0.25 + 0.75 * (value / 127);
+  padEls[i].style.setProperty("--glow", a.toFixed(3));
+}
+
+setInterval(() => {                              // hits per minute over the last 10 s
+  const now = performance.now();
+  while (hitTimes.length && now - hitTimes[0] > 10000) hitTimes.shift();
+  const hpm = hitTimes.length * 6;
+  $("hpm").textContent = hpm;
+  $("hpmBar").style.width = Math.min(100, hpm / 6) + "%";
+  if (now - lastClock > 1500 && clockTimes.length) { clockTimes.length = 0; $("bpm").textContent = "–"; }
+}, 250);
+
+// ---- Knobs (CC) ---------------------------------------------------------------------------------
+const knobs = new Map();
+const ARC = 2 * Math.PI * 26 * 0.75;   // 270-degree arc length for r = 26
+
+function knobFor(cc) {
+  if (knobs.has(cc)) return knobs.get(cc);
+  if (!knobs.size) knobsEl.innerHTML = "";
+  const el = document.createElement("div");
+  el.className = "knob";
+  el.title = "Double-click to rename";
+  el.innerHTML = `<svg viewBox="0 0 64 64">
+      <circle cx="32" cy="32" r="26" fill="none" stroke="var(--pad-edge)" stroke-width="6"
+        stroke-dasharray="${ARC} 999" transform="rotate(135 32 32)" stroke-linecap="round"/>
+      <circle class="arc" cx="32" cy="32" r="26" fill="none" stroke="var(--accent)" stroke-width="6"
+        stroke-dasharray="0 999" transform="rotate(135 32 32)" stroke-linecap="round"/>
+      <text x="32" y="37" text-anchor="middle" font-size="14" fill="var(--text)" class="t">0</text>
+    </svg><div class="kname"></div><div class="kval">CC ${cc}</div>`;
+  el.querySelector(".kname").textContent = ccNames[cc] || ccLabel(cc);
+  el.addEventListener("dblclick", () => {
+    const v = prompt(`Name for CC ${cc}:`, ccNames[cc] || "");
+    if (v === null) return;
+    ccNames[cc] = v.trim();
+    el.querySelector(".kname").textContent = ccNames[cc] || ccLabel(cc);
+    save();
+  });
+  // keep knobs sorted by CC number
+  const after = [...knobs.keys()].filter(k => k > cc).sort((a, b) => a - b)[0];
+  knobsEl.insertBefore(el, after !== undefined ? knobs.get(after) : null);
+  knobs.set(cc, el);
+  return el;
+}
+
+function ccLabel(cc) {
+  return ({ 1: "Mod", 7: "Volume", 10: "Pan", 11: "Expression", 64: "Sustain", 74: "Cutoff", 71: "Resonance" })[cc] || "";
+}
+
+function cc(num, value) {
+  const el = knobFor(num);
+  el.querySelector(".arc").setAttribute("stroke-dasharray", `${ARC * value / 127} 999`);
+  el.querySelector(".t").textContent = value;
+  if (num === 123 || num === 120) padEls.forEach((_, i) => release(layout[i].note));  // all notes off
+}
+
+// ---- Clock / transport --------------------------------------------------------------------------
+const clockTimes = [];
+let lastClock = 0;
+function clock(t) {
+  lastClock = performance.now();
+  clockTimes.push(t);
+  if (clockTimes.length > 97) clockTimes.shift();           // 4 beats of 24 ppqn
+  if (clockTimes.length >= 25) {
+    const span = clockTimes[clockTimes.length - 1] - clockTimes[0];
+    const bpm = 60000 / (span / (clockTimes.length - 1) * 24);
+    $("bpm").textContent = bpm.toFixed(1);
+  }
+}
+function transport(s) { $("transport").textContent = s; }
+
+// ---- MIDI parsing -------------------------------------------------------------------------------
+function onMessage(ev, input) {
+  const [st, d1 = 0, d2 = 0] = ev.data;
+  if (st !== 0xf8 && st !== 0xfe) {
+    if (!gotAny) { gotAny = true; updateStatus(); }
+    portTag = listening.size > 1 && input ? `[${shortName(input.name)}] ` : "";
+  }
+  const type = st & 0xf0, ch = (st & 0x0f) + 1;
+  if (st === 0xf8) return clock(ev.timeStamp);
+  if (st === 0xfa) return transport("playing"), log(`start`);
+  if (st === 0xfb) return transport("playing"), log(`continue`);
+  if (st === 0xfc) return transport("stopped"), log(`stop`);
+  if (st === 0xfe) return;                                    // active sensing
+  if (st >= 0xf0) return log(`system ${hex(ev.data)}`);
+  if (type === 0x90 && d2 > 0) { hit(d1, d2); log(`ch${ch} note on  ${pad(d1)}  vel ${d2}`, true); }
+  else if (type === 0x80 || (type === 0x90 && d2 === 0)) release(d1);
+  else if (type === 0xa0) pressure(d1, d2);
+  else if (type === 0xb0) { cc(d1, d2); log(`ch${ch} cc ${d1} = ${d2}`); }
+  else if (type === 0xc0) log(`ch${ch} program ${d1 + 1}`, true);
+  else if (type === 0xe0) log(`ch${ch} pitch ${((d2 << 7) | d1) - 8192}`);
+  else if (type === 0xd0) log(`ch${ch} pressure ${d1}`);
+}
+
+function pad(note) {
+  const i = padIndexForNote(note);
+  return i >= 0 ? `pad ${String(layout[i].pad).padStart(2)} (note ${note})` : `note ${note} (no pad)`;
+}
+
+let portTag = "";
+const hex = d => [...d].map(b => b.toString(16).padStart(2, "0")).join(" ");
+const logLines = [];
+function log(text, strong) {
+  const t = new Date().toLocaleTimeString([], { hour12: false });
+  logLines.unshift(`<span class="${strong ? "n" : ""}">${t}  ${portTag}${text.replace(/</g, "&lt;")}</span>`);
+  if (logLines.length > 200) logLines.pop();
+  logEl.innerHTML = logLines.join("\n");
+}
+
+let dotTimer;
+function flashDot() {
+  const d = $("dot");
+  d.classList.add("flash");
+  clearTimeout(dotTimer);
+  dotTimer = setTimeout(() => d.classList.remove("flash"), 80);
+}
+
+// ---- MIDI access --------------------------------------------------------------------------------
+// Default: listen on EVERY input at once (the MPC can expose several ports, and only one of them may
+// carry the pads). Each port is opened explicitly so a port held by another app (FL Studio etc.,
+// Windows allows one reader per MIDI input) is reported instead of failing silently.
+let midi = null;
+const listening = new Map();   // id -> { input, state: "open" | "busy" }
+let gotAny = false;
+
+function setStatus(text, cls) {
+  $("statusText").textContent = text;
+  $("dot").className = "dot" + (cls ? " " + cls : "");
+}
+
+function shortName(n) { return n.replace(/akai professional\s*/i, "").trim(); }
+
+function refreshInputs() {
+  const sel = $("input");
+  const inputs = [...midi.inputs.values()];
+  const keep = sel.value;
+  sel.innerHTML = "";
+  if (!inputs.length) {
+    sel.innerHTML = "<option>no MIDI inputs</option>";
+    setStatus("no MIDI inputs: plug in the MPC by USB", "warn");
+    listenTo([]);
+    return;
+  }
+  const all = document.createElement("option");
+  all.value = "*"; all.textContent = `All inputs (${inputs.length})`;
+  sel.appendChild(all);
+  inputs.forEach(inp => {
+    const o = document.createElement("option");
+    o.value = inp.id; o.textContent = inp.name;
+    sel.appendChild(o);
+  });
+  const want = keep && [...sel.options].some(o => o.value === keep) ? keep
+             : (selectedName && inputs.find(i => i.name === selectedName)?.id) || "*";
+  sel.value = want;
+  listenTo(want === "*" ? inputs : inputs.filter(i => i.id === want));
+}
+
+async function listenTo(inputs) {
+  const ids = new Set(inputs.map(i => i.id));
+  for (const [id, l] of listening) if (!ids.has(id)) { l.input.onmidimessage = null; listening.delete(id); }
+  for (const input of inputs) {
+    if (listening.has(input.id)) continue;
+    const entry = { input, state: "opening" };
+    listening.set(input.id, entry);
+    input.onmidimessage = ev => onMessage(ev, input);
+    try {
+      await input.open();
+      entry.state = input.connection === "open" ? "open" : input.connection;
+      portTag = ""; log(`listening on "${input.name}"`);
+    } catch (e) {
+      entry.state = "busy";
+      portTag = ""; log(`cannot open "${input.name}": in use by another app? (${e.name})`, true);
+    }
+  }
+  updateStatus();
+}
+
+function updateStatus() {
+  const all = [...listening.values()];
+  if (!all.length) return;
+  const busy = all.filter(l => l.state === "busy").map(l => shortName(l.input.name));
+  const ok = all.filter(l => l.state === "open").map(l => shortName(l.input.name));
+  if (busy.length && !ok.length) setStatus(`busy: ${busy.join(", ")} (close FL Studio / other MIDI apps, then reload)`, "warn");
+  else if (busy.length) setStatus(`listening: ${ok.join(", ")} | busy: ${busy.join(", ")}`, "warn");
+  else setStatus(`listening: ${ok.join(", ")}${gotAny ? "" : " (nothing received yet)"}`, "ok");
+}
+
+async function startMidi() {
+  if (!navigator.requestMIDIAccess) {
+    setStatus("this browser has no Web MIDI: use Chrome or Edge", "warn");
+    return;
+  }
+  try {
+    midi = await navigator.requestMIDIAccess({ sysex: false });
+    midi.onstatechange = e => { if (e.port.type === "input" && e.port.state !== (listening.get(e.port.id)?.lastState)) refreshInputs(); };
+    refreshInputs();
+  } catch (e) {
+    setStatus("MIDI access was blocked: allow it in the address bar and reload", "warn");
+  }
+}
+
+$("input").addEventListener("change", e => {
+  selectedName = e.target.value === "*" ? "" : (midi.inputs.get(e.target.value)?.name || "");
+  save();
+  listenTo(e.target.value === "*" ? [...midi.inputs.values()] : [midi.inputs.get(e.target.value)].filter(Boolean));
+});
+
+// ---- Learn / UI buttons ------------------------------------------------------------------------
+function setLearn(i) {
+  learnIndex = i;
+  padEls.forEach((el, j) => el.classList.toggle("learn", j === i));
+  $("learnBtn").classList.toggle("on", i >= 0);
+  $("learnBtn").textContent = i >= 0 ? `Hit pad ${layout[i].pad} on the MPC… (click to stop)` : "Learn pads";
+}
+function onPadClick(i) {
+  if (learnIndex >= 0) setLearn(i);
+}
+$("learnBtn").addEventListener("click", () => {
+  if (learnIndex >= 0) return setLearn(-1);
+  // start from pad 1 (bottom-left)
+  setLearn(layout.findIndex(p => p.pad === 1));
+});
+$("resetBtn").addEventListener("click", () => {
+  counts.fill(0);
+  padEls.forEach(el => el.querySelector(".count").textContent = "0");
+});
+function toggleCompact() {
+  document.body.classList.toggle("compact");
+  $("compactBtn").classList.toggle("on", document.body.classList.contains("compact"));
+  requestAnimationFrame(() => fitMain());
+}
+$("compactBtn").addEventListener("click", toggleCompact);
+$("exitCompact").addEventListener("click", toggleCompact);
+let mouseyTimer;
+document.addEventListener("mousemove", () => {        // reveal the exit button, then hide it again
+  document.body.classList.add("mousey");
+  clearTimeout(mouseyTimer);
+  mouseyTimer = setTimeout(() => document.body.classList.remove("mousey"), 2500);
+});
+
+// ---- Keyboard test mode -------------------------------------------------------------------------
+const held = new Set();
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (e.key === "Escape") return toggleCompact();
+  const i = KEYS.indexOf(k);
+  if (i < 0 || e.repeat || held.has(k)) return;
+  held.add(k);
+  hit(layout[i].note, e.shiftKey ? 45 : 110);
+});
+document.addEventListener("keyup", e => {
+  const k = e.key.toLowerCase();
+  if (!held.has(k)) return;
+  held.delete(k);
+  const i = KEYS.indexOf(k);
+  if (i >= 0) release(layout[i].note);
+});
+
+// ---- MPC screen (from the screen bridge) --------------------------------------------------------
+// Shown with a plain <img> that reloads each frame. No fetch()/XHR, so there is NO cross-origin/CORS
+// problem loading from a file:// page — a plain image request is always allowed, a fetch is not.
+// The bridge serves /screen.jpg (the current frame). It may be on any of a few ports, so we find it
+// by trying to LOAD the image from each candidate: the port where the image actually loads is it.
+// Override the address with ?screen=http://host:port.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const SCREEN_OVERRIDE = new URLSearchParams(location.search).get("screen");
+const SERVED = location.protocol === "http:" || location.protocol === "https:";
+// Best case: this page is served BY the bridge, so the screen is same-origin (never blocked).
+// Otherwise (opened as a file://) fall back to probing the bridge's likely ports.
+const SCREEN_BASES = SCREEN_OVERRIDE ? [SCREEN_OVERRIDE.replace(/\/$/, "")]
+  : SERVED ? [location.origin]
+  : [8765, 8766, 8767, 8768, 8769, 8770, 8771].map(p => "http://127.0.0.1:" + p);
+const screenImg = $("screenImg"), screenEl = $("screen"), screenSt = $("screenSt");
+
+// Try to load screen.jpg from a base; resolves the loaded Image on success, false on error/timeout.
+function tryLoad(url, timeout = 2000) {
+  return new Promise(res => {
+    const im = new Image();
+    let done = false;
+    const finish = v => { if (!done) { done = true; clearTimeout(t); res(v); } };
+    const t = setTimeout(() => finish(false), timeout);
+    im.onload = () => finish(im);
+    im.onerror = () => finish(false);
+    im.src = url;
+  });
+}
+
+async function findBridge() {
+  screenSt.textContent = "looking for bridge…";
+  for (const base of SCREEN_BASES) {
+    if (await tryLoad(base + "/screen.jpg?probe=" + Date.now())) return base;
+  }
+  return null;
+}
+
+// Reload the <img> as fast as it loads (localhost is quick), capped to a sane frame rate so a static
+// screen doesn't spin. An error means the bridge went away → rediscover.
+async function screenMain() {
+  while (true) {
+    const base = await findBridge();
+    if (!base) {
+      screenEl.classList.remove("live");
+      screenSt.textContent = "off — start the bridge";
+      await sleep(2500);
+      continue;
+    }
+    screenEl.classList.add("live");
+    screenSt.textContent = "live";
+    let ok = true;
+    while (ok) {
+      ok = await new Promise(res => {
+        const t = setTimeout(() => res(false), 4000);
+        screenImg.onload = () => { clearTimeout(t); res(true); };
+        screenImg.onerror = () => { clearTimeout(t); res(false); };
+        screenImg.src = base + "/screen.jpg?t=" + Date.now();
+      });
+      await sleep(66);   // ~15 fps cap
+    }
+    screenEl.classList.remove("live");
+    screenSt.textContent = "reconnecting…";
+    await sleep(1000);
+  }
+}
+
+// ---- Themes -------------------------------------------------------------------------------------
+// A theme is a block of CSS variables + extras under html[data-theme="name"] in the <style> above.
+// Add your own by copying the Mindgrinder block, renaming it, and adding an <option> to #themeSel.
+const THEME_KEY = "samplescope-theme";
+function setTheme(t) {
+  if (![...$("themeSel").options].some(o => o.value === t)) t = "default";
+  document.documentElement.dataset.theme = t;
+  $("themeSel").value = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+  requestAnimationFrame(fitMain);
+}
+$("themeSel").addEventListener("change", e => setTheme(e.target.value));
+
+const osdStart = Date.now();                      // VHS tape counter
+setInterval(() => {
+  const s = Math.floor((Date.now() - osdStart) / 1000);
+  $("osdTime").textContent = `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}, 500);
+
+// ---- Movable panels -----------------------------------------------------------------------------
+// "Move" turns on edit mode: drag a panel by its tab, resize it from the bottom-right corner.
+// The first move switches the page from the automatic grid to free positions taken from where
+// everything currently sits, so nothing jumps. Positions are saved in this browser.
+const LAYOUT_KEY = "samplescope-layout-v1";
+const SNAP = 8;
+const mainEl = $("main");
+const panels = [...document.querySelectorAll(".panel")];
+let free = null;                                  // { id: {x, y, w} }, or null = automatic grid
+try { free = JSON.parse(localStorage.getItem(LAYOUT_KEY)); } catch (e) { free = null; }
+let zTop = 10;
+
+function snap(v) { return Math.round(v / SNAP) * SNAP; }
+
+function applyLayout() {
+  if (!free) {
+    mainEl.classList.remove("free");
+    mainEl.style.minHeight = "";
+    panels.forEach(p => { p.style.left = p.style.top = p.style.width = p.style.zIndex = ""; });
+    return;
+  }
+  mainEl.classList.add("free");
+  panels.forEach(p => {
+    const s = free[p.dataset.id];
+    if (!s) return;
+    p.style.left = s.x + "px";
+    p.style.top = s.y + "px";
+    if (s.w) p.style.width = s.w + "px";
+  });
+  requestAnimationFrame(fitMain);
+}
+
+function fitMain() {                              // free panels are absolute: keep the page tall enough
+  if (!free) return;
+  let bottom = 0;
+  panels.forEach(p => { if (p.offsetParent) bottom = Math.max(bottom, p.offsetTop + p.offsetHeight); });
+  mainEl.style.minHeight = (bottom + 40) + "px";
+}
+
+function captureLayout() {
+  const m = mainEl.getBoundingClientRect();
+  free = {};
+  panels.forEach(p => {
+    const r = p.getBoundingClientRect();
+    free[p.dataset.id] = { x: snap(r.left - m.left), y: snap(r.top - m.top), w: Math.round(r.width) };
+  });
+}
+
+function saveLayout() {
+  try {
+    if (free) localStorage.setItem(LAYOUT_KEY, JSON.stringify(free));
+    else localStorage.removeItem(LAYOUT_KEY);
+  } catch (e) {}
+}
+
+function setEditing(on) {
+  if (on && !free) { captureLayout(); applyLayout(); }
+  document.body.classList.toggle("editing", on);
+  $("editBtn").classList.toggle("on", on);
+  $("editBtn").textContent = on ? "Done" : "Move";
+  if (!on) saveLayout();
+}
+$("editBtn").addEventListener("click", () => setEditing(!document.body.classList.contains("editing")));
+$("layoutResetBtn").addEventListener("click", () => { free = null; saveLayout(); applyLayout(); });
+
+function dragWith(handle, panel, onMove) {
+  handle.addEventListener("pointerdown", e => {
+    if (!document.body.classList.contains("editing") || !free) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    panel.style.zIndex = ++zTop;
+    const s = free[panel.dataset.id];
+    const start = { px: e.clientX, py: e.clientY, x: s.x, y: s.y, w: s.w || panel.offsetWidth };
+    const move = ev => { onMove(s, start, ev.clientX - start.px, ev.clientY - start.py); applyLayout(); };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      saveLayout();
+      fitMain();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+}
+
+panels.forEach(p => {
+  dragWith(p.querySelector(".grip"), p, (s, st, dx, dy) => {
+    s.x = Math.max(0, snap(st.x + dx));
+    s.y = Math.max(0, snap(st.y + dy));
+  });
+  dragWith(p.querySelector(".sizer"), p, (s, st, dx) => {
+    s.w = Math.max(220, snap(st.w + dx));
+  });
+});
+window.addEventListener("resize", () => requestAnimationFrame(fitMain));
+
+// ---- Start --------------------------------------------------------------------------------------
+setTheme(document.documentElement.dataset.theme || "default");
+applyLayout();
+if (new URLSearchParams(location.search).has("obs")) document.body.classList.add("obs");
+if (new URLSearchParams(location.search).has("compact")) toggleCompact();
+buildPads();
+startMidi();
+screenMain();
+</script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+/* SampleScope extra themes
+ * ------------------------------------------------------------------------------------------------
+ * A theme is one block of CSS under  html[data-theme="your-id"]  that:
+ *   1. sets the colour/font variables (copy the list from any theme below), and
+ *   2. optionally restyles parts: header, .panel (each window), .pad, .screen img, buttons ...
+ * Then add  <option value="your-id">Theme: Your name</option>  to #themeSel in samplescope.html.
+ * Decoration layers you can switch on: .fx-hills .fx-sun .fx-grid (below) and the VHS layers
+ * .vhs.lines .vhs.grain .vhs.track .vhs.vignette (used by Mindgrinder and Amber CRT).
+ * Variables: --bg --panel --line --text --dim --pad --pad-edge --pad-hi --pad-base --pad-lo
+ *            --hit (r,g,b of the pad glow) --accent --ok --warn --radius --font --mono --label-size
+ * ------------------------------------------------------------------------------------------------ */
+
+.fx { display: none; position: fixed; pointer-events: none; z-index: 0; }
+
+
+/* ==== Luna 2001 — an early-2000s desktop (XP-inspired) ========================================= */
+html[data-theme="luna"] {
+  --bg: #3a6ea5; --panel: #ece9d8; --line: #aca899; --text: #1b1b1b; --dim: #55534c;
+  --pad: #dfe8f7; --pad-edge: #7f9db9; --pad-hi: #ffffff; --pad-base: #d4e2f8; --pad-lo: #9fbbe6;
+  --hit: 255, 140, 26; --accent: #0a55e6; --ok: #2e9b28; --warn: #d08a00; --radius: 7px;
+  --font: Tahoma, "Segoe UI", Verdana, sans-serif; --mono: "Lucida Console", Consolas, monospace; --label-size: 11px;
+}
+html[data-theme="luna"] body {
+  background: linear-gradient(180deg, #1f63d4 0%, #4f8fe4 38%, #a9cbf2 64%, #d8e9f8 70%);
+}
+html[data-theme="luna"] .fx-hills {
+  display: block; left: 0; right: 0; bottom: 0; height: 46vh;
+  background:
+    radial-gradient(ellipse 75% 70% at 22% 100%, #72c23d 0 60%, transparent 60.5%),
+    radial-gradient(ellipse 70% 62% at 82% 100%, #5aac2c 0 60%, transparent 60.5%),
+    radial-gradient(ellipse 120% 52% at 50% 100%, #4c9a24 0 60%, transparent 60.5%);
+}
+html[data-theme="luna"] header {               /* the taskbar */
+  background: linear-gradient(180deg, #3168d5 0%, #4993e6 7%, #2157d7 35%, #1d4fc4 75%, #1941a5 100%);
+  border-bottom: 1px solid #0c2e8a; color: #fff;
+}
+html[data-theme="luna"] header .status { color: #e8f0ff; }
+html[data-theme="luna"] header h1 {          /* the big green start-style pill */
+  margin: -10px 4px -10px -16px; padding: 10px 22px 10px 18px; border-radius: 0 14px 14px 0;
+  background: linear-gradient(180deg, #3c9a2d 0%, #5fcb4f 12%, #3a9d2c 55%, #2a7a1f 100%);
+  color: #fff; font: italic 700 18px/1 Tahoma, Verdana, sans-serif; text-shadow: 1px 1px 2px rgba(0,0,0,.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 2px 0 4px rgba(0,0,0,.35);
+}
+html[data-theme="luna"] header h1 b { color: #fff; }
+html[data-theme="luna"] select, html[data-theme="luna"] button {
+  background: linear-gradient(180deg, #ffffff 0%, #f4f2e8 60%, #dcd6c4 100%); color: #000;
+  border: 1px solid #003c74; border-radius: 3px; box-shadow: inset 0 -1px 0 rgba(0,0,0,.08);
+}
+html[data-theme="luna"] select:hover, html[data-theme="luna"] button:hover { box-shadow: inset 0 0 0 2px #f8b636; }
+html[data-theme="luna"] button.on { color: #0a55e6; border-color: #0a55e6; }
+html[data-theme="luna"] .panel {              /* every panel is a window */
+  background: var(--panel); border: 3px solid #0831d9; border-top: 0; border-radius: 9px 9px 0 0;
+  padding: 36px 10px 10px; box-shadow: 3px 4px 10px rgba(0,0,0,.35);
+}
+html[data-theme="luna"] .panel::before {
+  content: attr(data-title); position: absolute; left: -3px; right: -3px; top: 0; height: 29px;
+  border-radius: 9px 9px 0 0; padding: 7px 34px 0 10px; color: #fff;
+  font: 700 13px/1 Tahoma, Verdana, sans-serif; text-shadow: 1px 1px #0f1089;
+  background: linear-gradient(180deg, #0997ff 0%, #0053ee 8%, #0050ee 40%, #0066ff 88%, #0058e4 93%, #0046d1 100%);
+}
+html[data-theme="luna"] .panel::after {
+  content: "✕"; position: absolute; right: 4px; top: 4px; width: 21px; height: 21px; border-radius: 3px;
+  background: linear-gradient(180deg, #e9785c, #c4391b); border: 1px solid #fff; color: #fff;
+  font: 700 12px/19px Tahoma, sans-serif; text-align: center;
+}
+html[data-theme="luna"] .card h2, html[data-theme="luna"] .screen .cap h2 { display: none; }
+html[data-theme="luna"] .meter { background: #fff; border-color: #7f9db9; }
+html[data-theme="luna"] .bar { background: #d6dff0; }
+html[data-theme="luna"] .pad .name { text-shadow: none; }
+html[data-theme="luna"] .pad, html[data-theme="luna"] .pad.down {
+  box-shadow: inset 0 1px 0 #fff, inset 0 -6px 10px rgba(30,60,140,.22), 0 2px 0 rgba(0,40,120,.35),
+              0 4px 8px rgba(0,0,0,.18), 0 0 calc(3px + 36px * var(--glow)) rgba(var(--hit), calc(var(--glow) * .85));
+}
+html[data-theme="luna"] .pad.down .num { color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.4); }
+
+
+/* ==== Neon Grid — synthwave sunset ============================================================= */
+html[data-theme="neon"] {
+  --bg: #0b0221; --panel: rgba(22, 6, 52, .84); --line: #4a1f8a; --text: #f8ecff; --dim: #b18fe0;
+  --pad: #1a0838; --pad-edge: #6a33c9; --pad-hi: #3d1876; --pad-base: #1e0a40; --pad-lo: #0b0320;
+  --hit: 255, 45, 149; --accent: #ff2d95; --ok: #35f2ff; --warn: #ffd23f; --radius: 8px;
+  --font: "Orbitron", system-ui, sans-serif; --mono: ui-monospace, Consolas, monospace; --label-size: 10px;
+}
+html[data-theme="neon"] body { background: linear-gradient(180deg, #08011a 0%, #22073f 48%, #4b0f62 60%, #0b0221 60.2%, #0b0221 100%); }
+html[data-theme="neon"] .fx-sun {
+  display: block; left: 50%; top: 14vh; width: 44vh; height: 44vh; transform: translateX(-50%); border-radius: 50%;
+  background: linear-gradient(180deg, #ffe66b 0%, #ff9d3c 42%, #ff2d95 100%);
+  -webkit-mask: repeating-linear-gradient(180deg, #000 0 14px, transparent 14px 20px) bottom / 100% 55% no-repeat,
+                linear-gradient(#000, #000) top / 100% 45% no-repeat;
+          mask: repeating-linear-gradient(180deg, #000 0 14px, transparent 14px 20px) bottom / 100% 55% no-repeat,
+                linear-gradient(#000, #000) top / 100% 45% no-repeat;
+  filter: drop-shadow(0 0 40px rgba(255, 45, 149, .55)); opacity: .8;
+}
+html[data-theme="neon"] .fx-grid {
+  display: block; left: -50%; right: -50%; bottom: 0; height: 42vh; transform-origin: 50% 100%;
+  transform: perspective(260px) rotateX(62deg);
+  background:
+    repeating-linear-gradient(90deg, rgba(255,45,149,.75) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(0deg, rgba(255,45,149,.75) 0 2px, transparent 2px 44px);
+  animation: neon-run 1.4s linear infinite;
+}
+@keyframes neon-run { to { background-position: 0 0, 0 44px; } }
+html[data-theme="neon"] header { background: rgba(8, 1, 26, .85); border-bottom: 1px solid #ff2d95; box-shadow: 0 0 18px rgba(255,45,149,.35); }
+html[data-theme="neon"] header h1 { font-weight: 700; letter-spacing: .12em; color: #35f2ff; text-shadow: 0 0 10px #35f2ff; }
+html[data-theme="neon"] header h1 b { color: #ff2d95; text-shadow: 0 0 10px #ff2d95; }
+html[data-theme="neon"] .card, html[data-theme="neon"] .meter, html[data-theme="neon"] .screen .frame {
+  border-color: #ff2d95; box-shadow: 0 0 14px rgba(255,45,149,.35), inset 0 0 24px rgba(53,242,255,.06);
+}
+html[data-theme="neon"] h2, html[data-theme="neon"] .meter .label { color: #35f2ff; text-shadow: 0 0 8px rgba(53,242,255,.7); }
+html[data-theme="neon"] .meter .value { color: #ffd23f; text-shadow: 0 0 10px rgba(255,210,63,.6); }
+html[data-theme="neon"] .pad { border-color: rgba(53,242,255,.55); }
+html[data-theme="neon"] .pad .num { color: #c9a8ff; }
+html[data-theme="neon"] select, html[data-theme="neon"] button {
+  background: rgba(20, 4, 44, .9); border-color: #ff2d95; color: #f8ecff; box-shadow: 0 0 8px rgba(255,45,149,.35);
+}
+html[data-theme="neon"] .screen img { filter: saturate(1.3) contrast(1.05); }
+
+
+/* ==== Amber CRT — 1980s phosphor terminal ====================================================== */
+html[data-theme="amber"] {
+  --bg: #0b0800; --panel: #110c02; --line: #3d2b06; --text: #ffb000; --dim: #a87400;
+  --pad: #170f02; --pad-edge: #4d3505; --pad-hi: #2b1e05; --pad-base: #160f03; --pad-lo: #070400;
+  --hit: 255, 176, 0; --accent: #ffb000; --ok: #ffd060; --warn: #ff7b00; --radius: 3px;
+  --font: "VT323", ui-monospace, monospace; --mono: "VT323", ui-monospace, monospace; --label-size: 15px;
+}
+html[data-theme="amber"] body { font-size: 18px; text-shadow: 0 0 5px rgba(255, 176, 0, .45); }
+html[data-theme="amber"] .vhs.lines, html[data-theme="amber"] .vhs.vignette { display: block; }
+html[data-theme="amber"] header { background: #0e0901; border-bottom: 1px solid #5a3e06; }
+html[data-theme="amber"] header h1 { font: 26px/1 "VT323", monospace; }
+html[data-theme="amber"] header h1::after { content: "_"; animation: amber-cursor 1s steps(1) infinite; }
+@keyframes amber-cursor { 50% { opacity: 0; } }
+html[data-theme="amber"] select, html[data-theme="amber"] button {
+  background: #0e0901; color: #ffb000; border: 1px solid #a87400; border-radius: 0; text-transform: uppercase;
+  box-shadow: none; padding: 2px 10px;
+}
+html[data-theme="amber"] button.on { background: #ffb000; color: #0b0800; }
+html[data-theme="amber"] .card, html[data-theme="amber"] .meter { border-radius: 0; }
+html[data-theme="amber"] .card h2, html[data-theme="amber"] .screen .cap h2 { font-size: 18px; font-weight: 400; }
+html[data-theme="amber"] .meter .value { font-size: 32px; font-weight: 400; }
+html[data-theme="amber"] .meter .label, html[data-theme="amber"] .log, html[data-theme="amber"] .knob .kname { font-size: 16px; }
+html[data-theme="amber"] .pad .name { font-size: 18px; text-shadow: none; }
+html[data-theme="amber"] .screen img { filter: grayscale(1) sepia(1) saturate(5) hue-rotate(-12deg) contrast(1.25) brightness(.95); }
+html[data-theme="amber"] .screen .frame { border-color: #5a3e06; box-shadow: 0 0 22px rgba(255, 176, 0, .18); }
+
+
+/* ==== Hi-Fi 1977 — walnut and brushed aluminium ================================================ */
+html[data-theme="hifi"] {
+  --bg: #3a2415; --panel: #d6d6d2; --line: #96968f; --text: #1d1d1b; --dim: #575750;
+  --pad: #e8e1cc; --pad-edge: #b3a785; --pad-hi: #fffaf0; --pad-base: #ece5d1; --pad-lo: #c8bc9c;
+  --hit: 255, 106, 20; --accent: #e8661c; --ok: #3a8f3a; --warn: #d99a00; --radius: 12px;
+  --font: "Helvetica Neue", Arial, sans-serif; --mono: "Courier New", Courier, monospace; --label-size: 11px;
+}
+html[data-theme="hifi"] body {
+  background:
+    repeating-linear-gradient(88deg, rgba(0,0,0,.14) 0 2px, transparent 2px 11px),
+    repeating-linear-gradient(93deg, rgba(255,200,150,.05) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(90deg, rgba(0,0,0,.06) 0 40px, transparent 40px 90px),
+    linear-gradient(180deg, #5c3820, #3a2213);
+}
+html[data-theme="hifi"] header { background: linear-gradient(180deg, #2a2a28, #121211); border-bottom: 2px solid #8a8a84; color: #ddd; }
+html[data-theme="hifi"] header .status { color: #bbb; }
+html[data-theme="hifi"] header h1 {
+  font: 400 26px/1 "Bebas Neue", Impact, sans-serif; letter-spacing: .14em; color: #f2f0e8;
+  padding: 4px 12px; border: 1px solid #555; border-radius: 3px; background: #0c0c0b;
+}
+html[data-theme="hifi"] header h1 b { color: var(--accent); }
+html[data-theme="hifi"] select, html[data-theme="hifi"] button {
+  background: linear-gradient(180deg, #f3f3f0, #c4c4bf); color: #222; border: 1px solid #77776f; border-radius: 4px;
+  font-weight: 600; box-shadow: inset 0 1px 0 #fff, 0 2px 0 #55554f;
+}
+html[data-theme="hifi"] .panel {
+  padding: 14px; border-radius: 6px; border: 1px solid #77776f;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.10) 0 1px, rgba(0,0,0,.035) 1px 2px, transparent 2px 3px),
+    linear-gradient(180deg, #efefec, #c7c7c2);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 14px rgba(0,0,0,.55);
+}
+html[data-theme="hifi"] .panel::after {     /* four corner screws */
+  content: ""; position: absolute; inset: 5px; pointer-events: none;
+  background:
+    radial-gradient(circle at 5px 5px, #9a9a94 0 3px, #5d5d58 3px 4px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 5px) 5px, #9a9a94 0 3px, #5d5d58 3px 4px, transparent 4.5px),
+    radial-gradient(circle at 5px calc(100% - 5px), #9a9a94 0 3px, #5d5d58 3px 4px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 5px) calc(100% - 5px), #9a9a94 0 3px, #5d5d58 3px 4px, transparent 4.5px);
+}
+html[data-theme="hifi"] h2, html[data-theme="hifi"] .screen .cap h2 { font: 400 19px/1 "Bebas Neue", Impact, sans-serif; letter-spacing: .14em; color: #333; }
+html[data-theme="hifi"] .meter { background: #141412; border: 1px solid #000; box-shadow: inset 0 2px 6px rgba(0,0,0,.8); }
+html[data-theme="hifi"] .meter .label { color: #a8a8a0; }
+html[data-theme="hifi"] .meter .value { color: #ff8a3d; text-shadow: 0 0 8px rgba(255,138,61,.55); font-family: "Courier New", monospace; }
+html[data-theme="hifi"] .pad .name { text-shadow: none; }
+html[data-theme="hifi"] .pad, html[data-theme="hifi"] .pad.down {
+  box-shadow: inset 0 1px 0 #fff, inset 0 -6px 10px rgba(90,70,30,.25), 0 2px 0 rgba(60,45,20,.5),
+              0 5px 10px rgba(0,0,0,.3), 0 0 calc(3px + 36px * var(--glow)) rgba(var(--hit), calc(var(--glow) * .85));
+}
+html[data-theme="hifi"] .pad.down .num { color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.45); }
+html[data-theme="hifi"] .screen .frame { border: 6px solid #111; box-shadow: 0 0 0 2px #8a8a84, inset 0 0 10px #000; }
+
+
+/* ==== Pocket LCD — a 1989-style handheld ======================================================= */
+html[data-theme="pocket"] {
+  --bg: #bdbbb1; --panel: #9bbc0f; --line: #306230; --text: #0f380f; --dim: #306230;
+  --pad: #9c2a5b; --pad-edge: #4f0d29; --pad-hi: #cf5a8e; --pad-base: #9c2a5b; --pad-lo: #5e0f31;
+  --hit: 210, 255, 90; --accent: #30308a; --ok: #0f380f; --warn: #8b1e4f; --radius: 50%;
+  --font: "Press Start 2P", ui-monospace, monospace; --mono: "Press Start 2P", ui-monospace, monospace; --label-size: 7px;
+}
+html[data-theme="pocket"] body {
+  font-size: 10px; line-height: 1.6;
+  background: radial-gradient(ellipse at 50% 0%, #cfcdc4, #b3b1a6 70%);
+}
+html[data-theme="pocket"] header { background: #c9c7bd; border-bottom: 3px solid #8e8c83; }
+html[data-theme="pocket"] header h1 { font: italic 12px/1 "Press Start 2P", monospace; color: #30308a; }
+html[data-theme="pocket"] header h1 b { color: #8b1e4f; }
+html[data-theme="pocket"] select, html[data-theme="pocket"] button {
+  background: #8d8d95; color: #2b2b2b; border: 0; border-radius: 12px; font-size: 8px; padding: 6px 12px;
+  box-shadow: inset 0 -2px 0 rgba(0,0,0,.25), 0 2px 0 #6d6d73;
+}
+html[data-theme="pocket"] .panel {
+  padding: 12px; background: var(--panel); border: 12px solid #5f5f6b; border-radius: 10px 10px 42px 10px;
+  box-shadow: inset 0 0 0 2px #0f380f, 0 3px 0 #8e8c83;
+}
+html[data-theme="pocket"] .panel#p-pads { background: #c9c7bd; box-shadow: 0 3px 0 #8e8c83; border-color: #b0aea4; }
+html[data-theme="pocket"] .card { border-radius: 10px 10px 42px 10px; }
+html[data-theme="pocket"] h2, html[data-theme="pocket"] .screen .cap h2 { font-size: 9px; font-weight: 400; color: #0f380f; }
+html[data-theme="pocket"] .meter { background: #8bac0f; border: 2px solid #306230; border-radius: 0; }
+html[data-theme="pocket"] .meter .value { font-size: 14px; font-weight: 400; }
+html[data-theme="pocket"] .meter .label { font-size: 7px; }
+html[data-theme="pocket"] .bar { background: #8bac0f; border: 1px solid #306230; border-radius: 0; }
+html[data-theme="pocket"] .log { font-size: 8px; line-height: 1.8; color: #306230; }
+html[data-theme="pocket"] .pad { padding: 22% 16%; text-align: center; }
+html[data-theme="pocket"] .pad .num { color: #f6d4e3; justify-content: center; gap: 6px; }
+html[data-theme="pocket"] .pad .name { font-size: 8px; text-shadow: none; color: #fff; }
+html[data-theme="pocket"] .pad .vel { display: none; }
+html[data-theme="pocket"] .screen .frame { border-radius: 0; border: 2px solid #0f380f; }
+html[data-theme="pocket"] .screen img { filter: url(#pocket-lcd); }   /* 4-shade green palette (SVG filter in the page) */
+html[data-theme="pocket"] .pad .note { display: none; }
+html[data-theme="pocket"] .pad .num { font-size: 8px; }

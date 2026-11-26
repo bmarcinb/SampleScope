@@ -1,0 +1,4 @@
+# Optional: beat_player.py (sends MIDI from Python to the MPC)
+# python-rtmidi has no ready-made wheel for Python 3.13 yet; use Python 3.12:  py -3.12 -m pip install -r requirements-beats.txt
+mido
+python-rtmidi

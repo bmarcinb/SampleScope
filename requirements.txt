@@ -1,0 +1,6 @@
+# SampleScope core: screen bridge + low-latency audio (all have ready-made wheels, no compiler needed)
+lz4
+zstandard
+pillow
+sounddevice
+numpy
