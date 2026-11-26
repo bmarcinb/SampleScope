@@ -68,6 +68,7 @@ python3 screen_bridge.py 192.168.155.1 --password YOURPASSWORD   # Windows: py s
 | Button / key | What it does |
 |---|---|
 | **Theme** | Pick a look. Saved for next time. |
+| **Smooth / Pixel** (on the screen panel) | Smooth: crisp but anti-aliased, like the MPC's own screen (default). Pixel: hard square pixels. |
 | **Move** | Drag panels by their tab, resize from the corner. **Done** saves it, **Reset layout** undoes it. |
 | **Compact** / **Esc** | Just the screen and pads. Move the mouse to show the **Exit compact** button. |
 | **Play on** | Where the on-screen pads and keyboard send their notes — picks the MPC automatically ("off" = light up only). |

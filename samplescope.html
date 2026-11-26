@@ -165,7 +165,11 @@
     border-radius: var(--radius); overflow: hidden; aspect-ratio: 320 / 240;
     box-shadow: 0 0 0 4px rgba(0,0,0,.35), 0 10px 30px rgba(0,0,0,.5);
   }
-  .screen img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .screen img { display: none; }   /* frames load here and are drawn onto the canvas */
+  .screen canvas { display: block; width: 100%; height: 100%; image-rendering: auto; }
+  .screen canvas.pixel { image-rendering: pixelated; }
+  .screen .cap select { font-size: 11px; padding: 1px 6px; margin-left: 8px; }
+  .screen .cap .right { display: flex; align-items: center; }
   .screen .frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; display: none; }
   .screen .off {
     position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px;
@@ -292,7 +296,7 @@
   html[data-theme="mindgrinder"] h2, html[data-theme="mindgrinder"] .meter .value, html[data-theme="mindgrinder"] .pad .num {
     text-shadow: -1px 0 rgba(255, 0, 60, .5), 1px 0 rgba(0, 220, 255, .4);
   }
-  html[data-theme="mindgrinder"] .screen img { filter: url(#vhs-split) contrast(1.12) saturate(1.15) brightness(1.04); }
+  html[data-theme="mindgrinder"] .screen canvas { filter: url(#vhs-split) contrast(1.12) saturate(1.15) brightness(1.04); }
   html[data-theme="mindgrinder"] .screen .frame { border-color: #3a3530; box-shadow: 0 0 0 4px #000, 0 0 24px rgba(232, 226, 214, .08); }
   html[data-theme="mindgrinder"] .screen .frame::after {
     display: block;
@@ -375,9 +379,12 @@
   <section class="panel" id="p-screen" data-id="screen" data-title="MPC Screen">
     <div class="grip">⠿ Screen</div>
     <div class="screen" id="screen">
-      <div class="cap"><h2>MPC screen</h2><span class="st" id="screenSt">off</span></div>
+      <div class="cap"><h2>MPC screen</h2><span class="right"><span class="st" id="screenSt">off</span>
+        <select id="screenMode" title="Smooth: crisp but anti-aliased, like the MPC's own screen. Pixel: hard square pixels.">
+          <option value="smooth">Smooth</option><option value="pixel">Pixel</option></select></span></div>
       <div class="frame">
         <img id="screenImg" alt="">
+        <canvas id="screenCanvas" width="320" height="240"></canvas>
         <div class="off" id="screenOff">
           <div>Screen bridge not found.</div>
           <div>Start the bridge, then open the address it prints
@@ -908,6 +915,40 @@ function tryLoad(url, timeout = 2000) {
   });
 }
 
+// ---- Drawing the MPC screen ("sharp-smooth" scaling) -------------------------------------------
+// Smooth: first enlarge the 320x240 screen by a WHOLE number with hard pixels (so every pixel is the
+// same size), then let the browser smooth that down to the panel size. Edges come out crisp but
+// anti-aliased - close to how the MPC's small physical pixels look - with no uneven, jagged rows.
+// Pixel: the plain hard-pixel look.
+const screenCanvas = $("screenCanvas"), screenCtx = screenCanvas.getContext("2d");
+const SCREEN_MODE_KEY = "samplescope-screen-mode";
+let screenMode = "smooth";
+try { screenMode = localStorage.getItem(SCREEN_MODE_KEY) || "smooth"; } catch (e) {}
+$("screenMode").value = screenMode;
+$("screenMode").addEventListener("change", e => {
+  screenMode = e.target.value;
+  try { localStorage.setItem(SCREEN_MODE_KEY, screenMode); } catch (x) {}
+  drawScreen();
+});
+function drawScreen() {
+  const img = screenImg;
+  if (!img.naturalWidth) return;
+  const w = img.naturalWidth, h = img.naturalHeight;
+  let k = 1;
+  if (screenMode === "smooth") {
+    const shown = screenCanvas.clientWidth * (window.devicePixelRatio || 1);
+    k = Math.max(1, Math.min(8, Math.ceil(shown / w)));
+  }
+  if (screenCanvas.width !== w * k || screenCanvas.height !== h * k) {
+    screenCanvas.width = w * k;
+    screenCanvas.height = h * k;
+  }
+  screenCanvas.classList.toggle("pixel", screenMode === "pixel");
+  screenCtx.imageSmoothingEnabled = false;       // the whole-number enlargement stays hard-edged
+  screenCtx.drawImage(img, 0, 0, w * k, h * k);
+}
+window.addEventListener("resize", () => drawScreen());
+
 async function findBridge() {
   screenSt.textContent = "looking for bridge…";
   for (const base of SCREEN_BASES) {
@@ -933,7 +974,7 @@ async function screenMain() {
     while (ok) {
       ok = await new Promise(res => {
         const t = setTimeout(() => res(false), 4000);
-        screenImg.onload = () => { clearTimeout(t); res(true); };
+        screenImg.onload = () => { clearTimeout(t); drawScreen(); res(true); };
         screenImg.onerror = () => { clearTimeout(t); res(false); };
         screenImg.src = base + "/screen.jpg?t=" + Date.now();
       });

@@ -52,7 +52,7 @@ class DriftBridge:
     frames come from 4-point, 3rd-order Hermite interpolation (flat in the audio band at these ratios).
     """
 
-    MAX_CORR = 0.002
+    MAX_CORR = 0.006    # +-0.6 %: clock drift is ppm, but leaves room after a measured-rate correction
 
     def __init__(self, chans, ratio0, target, fs_out, size=1 << 15, margin=64, measure=True):
         # Before playing, watch the real callback timing for half a second ("virtual buffer") and size
@@ -60,6 +60,7 @@ class DriftBridge:
         # WASAPI blocks give a small buffer; Windows shared mode's 10 ms bursts get what they need.
         self.measuring = measure
         self.margin = margin
+        self.base_target = float(target)
         self._v = 0.0
         self._vs = []
         self._pulled = 0
@@ -67,6 +68,13 @@ class DriftBridge:
         self.measure_frames = int(0.5 * fs_out)
         self.measured = None            # {"dip": ..., "target": ...} once measured
         self.restarts = 0
+        # Real-rate check: if one side really runs at a different speed than reported (e.g. opened as
+        # 44.1 kHz but the hardware does 48 kHz), the buffer drains steadily and no size can fix it.
+        # Count frames on both sides over a few seconds of playback and correct the ratio if it's off.
+        self.in_total = 0
+        self.out_total = 0
+        self._rate_mark = None          # (in_total, out_total) at the start of the measuring window
+        self.rate_fixes = []            # [(old_ratio, new_ratio)] for the log
         self.N = size
         self.mask = size - 1
         self.buf = np.zeros((size, chans), dtype=np.float32)
@@ -120,11 +128,42 @@ class DriftBridge:
         if first < n:
             self.buf[:n - first] = x[first:]
         self.w += n                     # publish after the data is in place
+        self.in_total += n
         if self.measuring:
             self._v += n
 
+    def _check_rate(self, settle_s=0.5, window_s=1.0, tolerance=0.02):
+        """After ~1 s of output, measure in/out frame counts over a ~3 s window. A ratio more than 1 %
+        off the reported one is a wrong nominal rate (real clock drift is tiny): adopt the measured
+        ratio, shrink the buffer back to what was measured at start, and re-prime."""
+        if self.out_total < settle_s * self.fs_out:
+            return
+        if self._rate_mark is None:
+            self._rate_mark = (self.in_total, self.out_total)
+            return
+        din, dout = self.in_total - self._rate_mark[0], self.out_total - self._rate_mark[1]
+        if dout < window_s * self.fs_out:
+            return
+        self._rate_mark = (self.in_total, self.out_total)          # keep checking, window by window
+        real = din / dout
+        if self.rate_fixes:
+            tolerance = 0.01                                       # after a fix: finer, over longer windows
+        if abs(real / self.ratio0 - 1) > tolerance:
+            self.rate_fixes.append((self.ratio0, real))
+            self.ratio0 = real
+            self.use_sinc = abs(self.ratio0 - 1.0) > 1e-3
+            if self.use_sinc:
+                self._build_sinc()
+            # re-measure the callback timing at the right speed, from the original floor
+            self.target = self.base_target
+            self.measuring, self._v, self._vs, self._pulled, self._maxframes = True, 0.0, [], 0, 0
+            self.measured = None
+            self.started = False                                   # re-prime at the right speed
+
     def pull(self, out):
         frames = len(out)
+        self.out_total += frames
+        self._check_rate()
         w = self.w
         fill = w - self.r
         if self.measuring:
@@ -380,6 +419,7 @@ def run(args):
             print("  Hearing nothing? System Settings > Privacy & Security > Microphone: allow Terminal "
                   "(macOS treats the MPC's USB input like a microphone), then start again.", flush=True)
         seen = 0
+        fixes_seen = 0
         reported = False
         t_stats = time.time()
         while True:
@@ -388,6 +428,13 @@ def run(args):
                 reported = True
                 print("  ready: buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
                       % (bridge.target, dev_ms + 1000.0 * bridge.target / fs_in), flush=True)
+            if len(bridge.rate_fixes) != fixes_seen:
+                fixes_seen = len(bridge.rate_fixes)
+                was, now = bridge.rate_fixes[-1]
+                print("  audio: the two devices really run at a different speed than reported "
+                      "(ratio %.4f, measured %.4f, so the output is really ~%d Hz) - corrected, re-measuring"
+                      % (was, now, round(fs_in / now)), flush=True)
+                reported = False                      # print the new "ready" line once re-measured
             if bridge.dropouts != seen:
                 seen = bridge.dropouts
                 print("  audio dropout #%d — the buffer grew to %d frames (%.1f ms) to stop it happening again"

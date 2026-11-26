@@ -4,6 +4,12 @@
 
 - **Crisp** (Windows): one click plays the MPC untouched — exclusive mode skips Windows' mixer, effects/EQ software and
   resampling, like the Mac. Remembered; the page tells you if another app is holding the output.
+- **Audio never drains away anymore**: while playing, the audio measures the real speed of the MPC and your output.
+  If a device really runs at a different rate than it reports (e.g. 48 kHz headphones opened as 44.1 kHz in Crisp
+  mode), it corrects itself within about a second instead of dropping out over and over with an ever-growing buffer.
+- **Smoother MPC screen**: "sharp-smooth" scaling (whole-number enlargement, then smoothed to fit) gives even, crisp,
+  anti-aliased pixels like the MPC's own screen; frames are sent at higher quality with full colour detail.
+  **Smooth / Pixel** choice on the screen panel.
 - No more horizontal scrollbar flashing at the bottom of the page; long MIDI log lines wrap; moved panels can't be
   dropped off the right edge.
 

@@ -2,7 +2,7 @@
  * ------------------------------------------------------------------------------------------------
  * A theme is one block of CSS under  html[data-theme="your-id"]  that:
  *   1. sets the colour/font variables (copy the list from any theme below), and
- *   2. optionally restyles parts: header, .panel (each window), .pad, .screen img, buttons ...
+ *   2. optionally restyles parts: header, .panel (each window), .pad, .screen canvas, buttons ...
  * Then add  <option value="your-id">Theme: Your name</option>  to #themeSel in samplescope.html.
  * Decoration layers you can switch on: .fx-hills .fx-sun .fx-grid (below) and the VHS layers
  * .vhs.lines .vhs.grain .vhs.track .vhs.vignette (used by Mindgrinder and Amber CRT).
@@ -113,7 +113,7 @@ html[data-theme="neon"] .pad .num { color: #c9a8ff; }
 html[data-theme="neon"] select, html[data-theme="neon"] button {
   background: rgba(20, 4, 44, .9); border-color: #ff2d95; color: #f8ecff; box-shadow: 0 0 8px rgba(255,45,149,.35);
 }
-html[data-theme="neon"] .screen img { filter: saturate(1.3) contrast(1.05); }
+html[data-theme="neon"] .screen canvas { filter: saturate(1.3) contrast(1.05); }
 
 
 /* ==== Amber CRT — 1980s phosphor terminal ====================================================== */
@@ -139,7 +139,7 @@ html[data-theme="amber"] .card h2, html[data-theme="amber"] .screen .cap h2 { fo
 html[data-theme="amber"] .meter .value { font-size: 32px; font-weight: 400; }
 html[data-theme="amber"] .meter .label, html[data-theme="amber"] .log, html[data-theme="amber"] .knob .kname { font-size: 16px; }
 html[data-theme="amber"] .pad .name { font-size: 18px; text-shadow: none; }
-html[data-theme="amber"] .screen img { filter: grayscale(1) sepia(1) saturate(5) hue-rotate(-12deg) contrast(1.25) brightness(.95); }
+html[data-theme="amber"] .screen canvas { filter: grayscale(1) sepia(1) saturate(5) hue-rotate(-12deg) contrast(1.25) brightness(.95); }
 html[data-theme="amber"] .screen .frame { border-color: #5a3e06; box-shadow: 0 0 22px rgba(255, 176, 0, .18); }
 
 
@@ -231,6 +231,6 @@ html[data-theme="pocket"] .pad .num { color: #f6d4e3; justify-content: center; g
 html[data-theme="pocket"] .pad .name { font-size: 8px; text-shadow: none; color: #fff; }
 html[data-theme="pocket"] .pad .vel { display: none; }
 html[data-theme="pocket"] .screen .frame { border-radius: 0; border: 2px solid #0f380f; }
-html[data-theme="pocket"] .screen img { filter: url(#pocket-lcd); }   /* 4-shade green palette (SVG filter in the page) */
+html[data-theme="pocket"] .screen canvas { filter: url(#pocket-lcd); }   /* 4-shade green palette (SVG filter in the page) */
 html[data-theme="pocket"] .pad .note { display: none; }
 html[data-theme="pocket"] .pad .num { font-size: 8px; }
