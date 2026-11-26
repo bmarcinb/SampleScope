@@ -1,16 +1,22 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0] - 2026-11-26
 
+Sample from your computer without unplugging, pick where you hear the MPC, and clean audio on Windows.
+Tested on Windows and macOS with a real MPC Sample.
+
+- **Sample from PC**: the MPC Sample has one USB port, so you can't plug a phone in while SampleScope uses it — you
+  don't need to. One button makes the MPC the computer's sound output, so anything playing on the computer can be
+  sampled (on the MPC: Source **USB**, Monitor On). A strip in the page reminds you of the MPC settings. Click again — or
+  just close SampleScope — to get your normal output back; it's restored on the next start even after a crash.
 - **Hear on**: choose where you hear the MPC (headphones, speakers, TV…) from a menu in the page. Switching restarts only
   the audio, and your choice is remembered.
+- **Windows: your other apps stay audible.** The output is shared again (only the MPC's input is taken exclusively, for
+  smooth low-latency audio), so YouTube and everything else keep playing. `--audio-exclusive` still gives the lowest
+  latency if you don't need that.
 - **No more dropouts on Windows**: before playing, the audio measures your system's real timing and sizes its buffer to
-  fit (Windows' shared mode delivers sound in 10 ms bursts, which emptied the old fixed buffer). If a dropout ever
-  happens later, it recovers in 30 ms instead of 150.
-- **Windows default**: the MPC's input is taken exclusively (smooth, low latency — it blocks nobody but another app
-  recording from the MPC, and falls back to shared), your output stays shared so other apps keep playing. About 12 ms
-  of buffer instead of growing past 50 ms.
-- **Sample from PC**: a visible reminder to set the MPC's Source to **USB** (it stays on Mic with a computer connected).
+  fit. About 12 ms of buffer on Windows, ~7 ms on a Mac. If a dropout ever happens later, it recovers in 30 ms.
+- SampleScope's own audio never plays into the MPC, so there's no echo loop.
 
 ## [1.1.0-beta.1] - 2026-11-26
 
