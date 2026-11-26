@@ -662,7 +662,10 @@ function refreshInputs() {
   sel.innerHTML = "";
   if (!inputs.length) {
     sel.innerHTML = "<option>no MIDI inputs</option>";
-    setStatus("no MIDI inputs: plug in the MPC by USB", "warn");
+    // Chrome on macOS only sees MIDI devices that were connected when Chrome started
+    const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+    setStatus(mac ? "no MIDI inputs: MPC plugged in after Chrome started? Quit Chrome fully (Cmd+Q) and reopen this page"
+                  : "no MIDI inputs: plug in the MPC by USB", "warn");
     listenTo([]);
     return;
   }

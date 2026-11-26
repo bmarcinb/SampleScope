@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **macOS tested on real hardware** with an MPC Sample: screen, sound, pads and playing the MPC all work.
+- Mac: when Chrome sees no MIDI inputs, the page now says to quit Chrome (Cmd+Q) and reopen it —
+  Chrome on macOS only finds MIDI devices that were plugged in when it started.
+- Release builds use the current GitHub Actions versions.
+
 ## [1.0.0-beta.1] - 2026-11-26
 
 First versioned release, with downloads for Windows and macOS. macOS is new and still being tested on

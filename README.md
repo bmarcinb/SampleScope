@@ -134,6 +134,7 @@ py -3.12 beat_player.py                              # play (Ctrl+C to stop); --
 | **Mac:** no sound | System Settings → Privacy & Security → **Microphone** → allow **Terminal**, then run `start.command` again. |
 | **Mac:** "unidentified developer" | Right-click the `.command` file → **Open** → **Open** (only needed the first time). |
 | **Mac:** pads don't show in Safari | Safari has no Web MIDI — open the address in Chrome or Edge. |
+| **Mac:** "no MIDI inputs" in Chrome | Chrome only sees MIDI devices that were plugged in when it started. Quit Chrome fully (**Cmd+Q**), reopen it, and go back to `http://127.0.0.1:8765/` — leave SampleScope running. |
 
 ## How it works
 
