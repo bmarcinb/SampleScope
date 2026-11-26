@@ -38,6 +38,15 @@ T_HELLO, T_AUTH, T_RESULT, T_GEOM, T_TILES, T_ACK, T_PING = 1, 2, 3, 4, 5, 6, 9
 PAGE_PORTS = [8765, 8766, 8767, 8768, 8769, 8770, 8771]
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+
+
+def app_version():
+    """The release version, from the VERSION file next to this script ("dev" when running from git)."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")) as f:
+            return f.read().strip() or "dev"
+    except OSError:
+        return "dev"
 ASSET_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".gif": "image/gif", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8",
                ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}
@@ -278,6 +287,14 @@ def make_handler(screen, quality, fps, page):
                 return self.single(parse_qs(u.query))
             if u.path == "/screen.mjpg":
                 return self.stream()
+            if u.path == "/version":
+                v = app_version().encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(v)))
+                self.end_headers()
+                return self.wfile.write(v)
             if u.path.startswith("/assets/"):
                 return self.asset(u.path[len("/assets/"):])
             # Everything else serves the app page. Served from here, the page is SAME-ORIGIN as the
@@ -361,7 +378,8 @@ def make_handler(screen, quality, fps, page):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Stream an MPC's Remote Screen to the browser.")
+    ap = argparse.ArgumentParser(description="SampleScope: your MPC Sample's screen, pads and sound in one browser tab.")
+    ap.add_argument("--version", action="version", version="SampleScope " + app_version())
     ap.add_argument("host", help="MPC address, e.g. 192.168.155.1")
     ap.add_argument("--password", default=os.environ.get("MPC_RSCR_PASSWORD"),
                     help="Remote Screen password (or set MPC_RSCR_PASSWORD)")
@@ -432,6 +450,7 @@ def main():
     url = "http://127.0.0.1:%d/" % port
     if port != args.port:
         print("port %d was busy; serving on %d instead" % (args.port, port), flush=True)
+    print("\n  SampleScope %s" % app_version(), flush=True)
     print("\n  >>> Open this in Chrome:  %s\n" % url, flush=True)
     print("      (the pads + screen are all on that page; Ctrl+C here to stop)", flush=True)
 

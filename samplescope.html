@@ -80,6 +80,7 @@
   }
   header h1 { font-size: 15px; margin: 0 8px 0 0; letter-spacing: .04em; }
   header h1 b { color: var(--accent); }
+  header h1 .ver { font-size: 11px; font-weight: 400; color: var(--dim); letter-spacing: 0; margin-left: 4px; }
   .brandlogo { display: none; height: 58px; width: auto; margin: -6px 6px -6px 0; }
   html[data-theme="mindgrinder"] .brandlogo { display: block; height: 92px; margin: -12px 10px -12px -4px; filter: drop-shadow(-1px 0 0 rgba(255, 0, 60, .55)) drop-shadow(1px 0 0 rgba(0, 220, 255, .45)); }
   html[data-theme="mindgrinder"] .status { font-size: 17px; }
@@ -328,7 +329,7 @@
 
 <header>
   <img class="brandlogo" src="assets/mindgrinder.png" alt="Mindgrinder" onerror="this.remove()">
-  <h1><b>Sample</b>Scope</h1>
+  <h1><b>Sample</b>Scope <span class="ver" id="ver"></span></h1>
   <select id="input" title="MIDI input"><option>no MIDI inputs</option></select>
   <select id="output" title="Where the on-screen pads and keyboard play (MIDI out)"><option value="off">Play on: off</option></select>
   <span class="status"><span class="dot" id="dot"></span><span id="statusText">starting…</span></span>
@@ -1041,6 +1042,7 @@ window.addEventListener("resize", () => requestAnimationFrame(fitMain));
 
 // ---- Start --------------------------------------------------------------------------------------
 setTheme(document.documentElement.dataset.theme || "default");
+if (SERVED) fetch("/version").then(r => r.ok ? r.text() : "").then(v => { if (v) $("ver").textContent = "v" + v.trim(); }).catch(() => {});
 applyLayout();
 if (new URLSearchParams(location.search).has("obs")) document.body.classList.add("obs");
 if (new URLSearchParams(location.search).has("compact")) toggleCompact();
