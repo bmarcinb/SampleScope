@@ -267,12 +267,14 @@ def make_handler(screen, quality, fps, page):
                 return self.asset(u.path[len("/assets/"):])
             # Everything else serves the app page. Served from here, the page is SAME-ORIGIN as the
             # screen image, so the browser never blocks it (which it does for a file:// page).
+            body = page() if callable(page) else page   # re-read each time: edits show on refresh
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self._cors()
-            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(page)
+            self.wfile.write(body)
 
         def asset(self, name):
             # Theme files (logos, fonts, css) from the assets/ folder beside this script. Only a bare
@@ -398,7 +400,7 @@ def main():
     # from under us. Try a list of ports the PAGE also knows, so the two still find each other if
     # the default is already used by another app (a common cause of a blank screen panel).
     ThreadingHTTPServer.allow_reuse_address = True
-    page = load_page(args.page)
+    page = lambda: load_page(args.page)
     handler = make_handler(screen, args.quality, args.fps, page)
     candidates = [args.port] + [p for p in PAGE_PORTS if p != args.port]
     srv = None
