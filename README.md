@@ -11,6 +11,7 @@ Perfect for streaming, tutorials and recording beat videos.
 
 - **Live MPC screen** in the page — SampleScope logs in to the MPC's built-in Remote Screen itself, so the official viewer isn't needed.
 - **Pads that light up** as you play, brighter the harder you hit, with hit counters, a velocity meter, hits/min and tempo from MIDI clock.
+- **Play the MPC from your computer**: click/tap the on-screen pads or use your keyboard, and the MPC plays its sounds.
 - **Knobs & controls**: anything the MPC sends as MIDI CC appears as a dial.
 - **Low-latency, clean audio**: the MPC's USB audio (USB In 1/2, like in FL Studio) plays on your PC — about 7 ms, with clock-drift correction so it never crackles. Turn the MPC itself down and listen on your headphones.
 - **7 themes**: Studio, Mindgrinder VHS, Luna 2001, Neon Grid, Amber CRT, Hi-Fi 1977, Pocket LCD — and it's easy to make your own.
@@ -29,7 +30,8 @@ Perfect for streaming, tutorials and recording beat videos.
 
 1. **SHIFT + PAD 8 (MIDI CONFIG)** → scroll to **Dev Enhancements (Beta)** → turn it on → turn on **Remote Screen**.
    The MPC shows an **Address** and a **Password** there. You need the password.
-2. Still in **MIDI Config**, set the **MIDI port** to **USB** (not External) — otherwise your pad hits never reach the computer.
+2. Still in **MIDI Config**, set the **MIDI port** to **USB** (not External) — otherwise your pad hits never reach the computer —
+   and turn **Pad MIDI In** on, so the pads in the page (and your keyboard) can play the MPC.
 3. Plug the MPC into the computer with a **USB data cable**. If Remote Screen says *Address: Not Connected*, see [Troubleshooting](#troubleshooting) — on Windows 10 it needs one driver fix, then **restart the MPC**.
 
 ## Install & run
@@ -56,9 +58,11 @@ py screen_bridge.py 192.168.155.1 --password YOURPASSWORD
 | **Theme** | Pick a look. Saved for next time. |
 | **Move** | Drag panels by their tab, resize from the corner. **Done** saves it, **Reset layout** undoes it. |
 | **Compact** / **Esc** | Just the screen and pads. Move the mouse to show the **Exit compact** button. |
+| **Play on** | Where the on-screen pads and keyboard send their notes — picks the MPC automatically ("off" = light up only). |
+| Click / tap a pad | Plays it on the MPC. Near the top = hard, near the bottom = soft, Shift = soft. |
+| Keys `1234 QWER ASDF ZXCV` | Play the 16 pads on the MPC from your keyboard (Shift = soft hit). |
 | **Learn pads** | Click it, then hit pads 1→16 on the MPC, if your pad notes differ. |
-| Double-click a pad / knob | Give it a name ("Kick"). |
-| Keys `1234 QWER ASDF ZXCV` | Play the on-screen pads without the MPC (Shift = soft hit). |
+| Right-click a pad, double-click a knob | Give it a name ("Kick"). |
 
 **For OBS / streaming**, add a Browser Source with options in the address:
 `http://127.0.0.1:8765/?theme=mindgrinder&compact` — `?obs` gives a green background for chroma key.
@@ -111,6 +115,7 @@ py -3.12 beat_player.py                              # play (Ctrl+C to stop); --
 | "Screen bridge not found" | Open `http://127.0.0.1:8765/` (the printed address), not the HTML file. Check the bridge window for errors. |
 | Login failed | The password changes when Remote Screen is turned off/on — use the one on the MPC now. |
 | Pads don't light up | MIDI Config → set the **MIDI port** to **USB**. Close FL Studio/DAWs that hold the MPC's MIDI port. Try **Learn pads**. |
+| Clicking pads / keyboard doesn't play the MPC | MIDI Config → **Pad MIDI In: On**. Check **Play on** shows the MPC, and that no other app holds its MIDI output. |
 | Audio dropout messages | Use `--audio-blocksize 256`. |
 | Audio won't open | Another app holds the output in exclusive mode — use `--audio-shared` or close it. |
 

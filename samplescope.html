@@ -218,6 +218,7 @@
     background: rgba(var(--hit), .95); transition: width .4s ease-out;
   }
   .pad.learn { outline: 2px dashed var(--warn); outline-offset: 2px; }
+  .pad { touch-action: none; }
   .pad .count { font-variant-numeric: tabular-nums; }
   html[data-theme="mindgrinder"] .pad .name { font-size: 18px; text-transform: uppercase; }
 
@@ -329,6 +330,7 @@
   <img class="brandlogo" src="assets/mindgrinder.png" alt="Mindgrinder" onerror="this.remove()">
   <h1><b>Sample</b>Scope</h1>
   <select id="input" title="MIDI input"><option>no MIDI inputs</option></select>
+  <select id="output" title="Where the on-screen pads and keyboard play (MIDI out)"><option value="off">Play on: off</option></select>
   <span class="status"><span class="dot" id="dot"></span><span id="statusText">starting…</span></span>
   <span class="spacer"></span>
   <select id="themeSel" title="Theme">
@@ -394,8 +396,8 @@
     <h2>MIDI log</h2>
     <pre class="log" id="log"></pre>
     <div class="hint">
-      No MPC handy? Keys <kbd>1 2 3 4</kbd> <kbd>Q W E R</kbd> <kbd>A S D F</kbd> <kbd>Z X C V</kbd> play the pads,
-      <kbd>Shift</kbd> for a soft hit. <kbd>Esc</kbd> toggles compact view. Add <code>?obs</code> for a green background,
+      Click/tap a pad or use keys <kbd>1 2 3 4</kbd> <kbd>Q W E R</kbd> <kbd>A S D F</kbd> <kbd>Z X C V</kbd> to play the MPC
+      (turn on <b>Pad MIDI In</b> in its MIDI Config). Top of a pad = hard, <kbd>Shift</kbd> = soft. Right-click a pad to name it. <kbd>Esc</kbd> toggles compact view. Add <code>?obs</code> for a green background,
       <code>?theme=mindgrinder</code> to pick a theme.
     </div>
     <div class="sizer" title="Resize"></div>
@@ -446,8 +448,8 @@ function buildPads() {
     el.innerHTML = `<div class="num"><span>PAD ${p.pad}</span><span class="note">${noteName(p.note)}</span></div>
       <div class="name"></div><div class="num"><span></span><span class="count">0</span></div><div class="vel"></div>`;
     el.querySelector(".name").textContent = names[p.pad] || "";
-    el.addEventListener("click", () => onPadClick(i));
-    el.addEventListener("dblclick", () => renamePad(i));
+    el.addEventListener("pointerdown", e => onPadDown(e, i, el));
+    el.addEventListener("contextmenu", e => { e.preventDefault(); renamePad(i); });
     padsEl.appendChild(el);
     padEls.push(el);
   });
@@ -598,7 +600,14 @@ function onMessage(ev, input) {
   if (st === 0xfc) return transport("stopped"), log(`stop`);
   if (st === 0xfe) return;                                    // active sensing
   if (st >= 0xf0) return log(`system ${hex(ev.data)}`);
-  if (type === 0x90 && d2 > 0) { hit(d1, d2); log(`ch${ch} note on  ${pad(d1)}  vel ${d2}`, true); }
+  if (type === 0x90 && d2 > 0) {
+    const sent = echo.get(d1);
+    if (sent !== undefined && performance.now() - sent < 300) {   // the MPC echoing a note we just played
+      echo.delete(d1);
+      return log(`ch${ch} note on  ${pad(d1)}  vel ${d2}  (echo of a pad played here)`);
+    }
+    hit(d1, d2); log(`ch${ch} note on  ${pad(d1)}  vel ${d2}`, true);
+  }
   else if (type === 0x80 || (type === 0x90 && d2 === 0)) release(d1);
   else if (type === 0xa0) pressure(d1, d2);
   else if (type === 0xb0) { cc(d1, d2); log(`ch${ch} cc ${d1} = ${d2}`); }
@@ -707,8 +716,13 @@ async function startMidi() {
   }
   try {
     midi = await navigator.requestMIDIAccess({ sysex: false });
-    midi.onstatechange = e => { if (e.port.type === "input" && e.port.state !== (listening.get(e.port.id)?.lastState)) refreshInputs(); };
+    midi.onstatechange = e => {
+      if (e.port.type === "input" && e.port.state !== (listening.get(e.port.id)?.lastState)) refreshInputs();
+      if (e.port.type === "output" && e.port.state === "disconnected" && outPort === e.port) refreshOutputs();
+      if (e.port.type === "output" && e.port.state === "connected" && !outPort) refreshOutputs();
+    };
     refreshInputs();
+    refreshOutputs();
   } catch (e) {
     setStatus("MIDI access was blocked: allow it in the address bar and reload", "warn");
   }
@@ -719,6 +733,76 @@ $("input").addEventListener("change", e => {
   save();
   listenTo(e.target.value === "*" ? [...midi.inputs.values()] : [midi.inputs.get(e.target.value)].filter(Boolean));
 });
+
+// ---- Playing the MPC from here (MIDI out) ------------------------------------------------------
+// The on-screen pads and the keyboard send real notes to the MPC, so they play its sounds. The MPC
+// must have Pad MIDI In switched on (MIDI Config). It usually sends the note straight back on its
+// MIDI out; `echo` remembers what we just sent so that copy doesn't light/count the pad twice.
+const OUT_KEY = "samplescope-midi-out";
+const OUT_CH = 0;                                 // MIDI channel 1 (the MPC listens on All by default)
+let outPort = null;
+const echo = new Map();                           // note -> time we sent it
+
+function refreshOutputs() {
+  const sel = $("output");
+  const outs = midi ? [...midi.outputs.values()] : [];
+  let want = null;
+  try { want = localStorage.getItem(OUT_KEY); } catch (e) {}
+  sel.innerHTML = "";
+  sel.add(new Option("Play on: off", "off"));
+  outs.forEach(o => sel.add(new Option("Play on: " + shortName(o.name), o.id)));
+  const byName = want && outs.find(o => o.name === want);
+  const pick = want === "off" ? "off" : (byName || outs.find(o => /mpc/i.test(o.name)) || outs[0] || { id: "off" }).id;
+  sel.value = pick;
+  setOutput(pick);
+}
+
+async function setOutput(id) {
+  outPort = null;
+  if (id === "off" || !midi) return;
+  const o = midi.outputs.get(id);
+  if (!o) return;
+  try {
+    await o.open();
+    outPort = o;
+    portTag = ""; log(`pads and keys play on "${o.name}"`);
+  } catch (e) {
+    portTag = ""; log(`cannot open "${o.name}" to play: in use by another app? (${e.name})`, true);
+  }
+}
+$("output").addEventListener("change", e => {
+  const o = midi && midi.outputs.get(e.target.value);
+  try { localStorage.setItem(OUT_KEY, o ? o.name : "off"); } catch (x) {}
+  setOutput(e.target.value);
+});
+
+function sendNote(on, note, vel) {
+  if (!outPort) return;
+  try {
+    outPort.send(on ? [0x90 | OUT_CH, note, vel] : [0x80 | OUT_CH, note, 0]);
+    if (on) echo.set(note, performance.now());
+  } catch (e) {}
+}
+function playPad(i, vel) { const n = layout[i].note; hit(n, vel); sendNote(true, n, vel); }
+function stopPad(i) { const n = layout[i].note; release(n); sendNote(false, n, 0); }
+
+// press a pad on screen: top of the pad = hard, bottom = soft, Shift = soft
+function onPadDown(e, i, el) {
+  if (document.body.classList.contains("editing") || e.button !== 0) return;
+  if (learnIndex >= 0) return onPadClick(i);
+  e.preventDefault();
+  el.setPointerCapture(e.pointerId);
+  const r = el.getBoundingClientRect();
+  const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+  playPad(i, e.shiftKey ? 45 : Math.round(127 - 87 * y));
+  const up = () => {
+    stopPad(i);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+}
 
 // ---- Learn / UI buttons ------------------------------------------------------------------------
 function setLearn(i) {
@@ -756,20 +840,20 @@ document.addEventListener("mousemove", () => {        // reveal the exit button,
 // ---- Keyboard test mode -------------------------------------------------------------------------
 const held = new Set();
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (e.key === "Escape") return toggleCompact();
   const i = KEYS.indexOf(k);
   if (i < 0 || e.repeat || held.has(k)) return;
   held.add(k);
-  hit(layout[i].note, e.shiftKey ? 45 : 110);
+  playPad(i, e.shiftKey ? 45 : 110);
 });
 document.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
   if (!held.has(k)) return;
   held.delete(k);
   const i = KEYS.indexOf(k);
-  if (i >= 0) release(layout[i].note);
+  if (i >= 0) stopPad(i);
 });
 
 // ---- MPC screen (from the screen bridge) --------------------------------------------------------
