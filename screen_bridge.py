@@ -216,32 +216,118 @@ img{image-rendering:pixelated;width:min(96vw,640px);border:1px solid #333;border
 s.src='/screen.jpg?t='+Date.now();})();</script>"""
 
 
-def start_audio(args):
-    """Start the MPC audio pass-through (usb_audio.py) as its own high-priority process.
+SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".samplescope-settings.json")
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_setting(key, value):
+    st = load_settings()
+    st[key] = value
+    try:
+        with open(SETTINGS_FILE, "w") as f:
+            json.dump(st, f)
+    except OSError:
+        pass
+
+
+class AudioManager:
+    """Runs the MPC audio pass-through (usb_audio.py) as its own high-priority process.
 
     A separate process, not a thread: Python runs one thread at a time, so screen decoding in this
     process would otherwise make the audio miss its deadlines (heard as crackle on held notes).
-    Never fatal: if audio can't start, the screen keeps working. Returns the process or None."""
-    import subprocess
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usb_audio.py")
-    if not os.path.isfile(script):
-        print("audio off — usb_audio.py is not next to this script", flush=True)
-        return None
-    cmd = [sys.executable, script, "--in", args.audio_in, "--blocksize", str(args.audio_blocksize),
-           "--margin", str(args.audio_margin)]
-    if args.audio_out:
-        cmd += ["--out", args.audio_out]
-    if args.audio_exclusive and not args.audio_shared:
-        cmd.append("--exclusive")
-    if args.audio_tight:
-        cmd.append("--tight")
-    if args.audio_stats:
-        cmd.append("--stats")
-    try:
-        return subprocess.Popen(cmd)          # shares this console, so its messages show up here
-    except Exception as e:
-        print("audio off — %s" % e, flush=True)
-        return None
+    It can be restarted on another output (the page's "Hear on" menu). Its console lines are passed
+    through and read, so the page can show which device is actually playing. Never fatal."""
+
+    def __init__(self, args):
+        self.args = args
+        self.script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usb_audio.py")
+        self.proc = None
+        self.requested = None          # output name asked for (None = system default)
+        self.playing_on = None         # output the audio actually opened (from its startup line)
+        self.lock = threading.Lock()
+        self._outputs = (0.0, None)
+
+    def _cmd(self, out):
+        a = self.args
+        cmd = [sys.executable, self.script, "--in", a.audio_in, "--blocksize", str(a.audio_blocksize),
+               "--margin", str(a.audio_margin)]
+        if out:
+            cmd += ["--out", out]
+        if a.audio_exclusive and not a.audio_shared:
+            cmd.append("--exclusive")
+        if a.audio_tight:
+            cmd.append("--tight")
+        if a.audio_stats:
+            cmd.append("--stats")
+        return cmd
+
+    def start(self, out=None):
+        import subprocess
+        if not os.path.isfile(self.script):
+            print("audio off — usb_audio.py is not next to this script", flush=True)
+            return False
+        with self.lock:
+            self._stop_locked()
+            self.requested, self.playing_on = out, None
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+            try:
+                self.proc = subprocess.Popen(self._cmd(out), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             env=env)
+            except Exception as e:
+                print("audio off — %s" % e, flush=True)
+                self.proc = None
+                return False
+            threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
+            return True
+
+    def _pump(self, proc):
+        import re
+        for raw in iter(proc.stdout.readline, b""):
+            line = raw.decode("utf-8", "replace")
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            m = re.match(r"\s*out:\s*\[\d+\]\s*(.*?)\s*@\s*\d+", line)
+            if m and proc is self.proc:
+                self.playing_on = m.group(1)
+
+    def _stop_locked(self):
+        p, self.proc = self.proc, None
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(3)
+            except Exception:
+                p.kill()
+
+    def stop(self):
+        with self.lock:
+            self._stop_locked()
+
+    def status(self):
+        return {"running": bool(self.proc and self.proc.poll() is None),
+                "requested": self.requested, "playing_on": self.playing_on}
+
+    def outputs(self):
+        """Outputs to choose from (cached for a few seconds; listing takes a moment)."""
+        import subprocess
+        t, cached = self._outputs
+        if cached and time.time() - t < 10:
+            return cached
+        try:
+            r = subprocess.run([sys.executable, self.script, "--in", self.args.audio_in, "--list-outputs-json"],
+                               capture_output=True, timeout=20)
+            data = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+        except Exception as e:
+            data = {"outputs": [], "default": None, "error": str(e)}
+        self._outputs = (time.time(), data)
+        return data
 
 
 def open_browser(url):
@@ -270,7 +356,7 @@ def load_page(path=None):
     return PAGE
 
 
-def make_handler(screen, quality, fps, page, route_name="MPC Sample"):
+def make_handler(screen, quality, fps, page, route_name="MPC Sample", audio=None):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -290,9 +376,20 @@ def make_handler(screen, quality, fps, page, route_name="MPC Sample"):
             self.wfile.write(body)
 
         def do_POST(self):
-            # "Sample from PC": make the MPC the computer's default output (on) or put the old one back (off)
             from urllib.parse import urlparse, parse_qs
             u = urlparse(self.path)
+            if u.path == "/audio":
+                # "Hear on": restart the audio on another output ("" = the system default) and remember it
+                if audio is None:
+                    return self._json(200, {"disabled": True})
+                out = parse_qs(u.query, keep_blank_values=True).get("out", [""])[0] or None
+                audio.start(out)
+                save_setting("audio_out", out)
+                deadline = time.time() + 4                     # give it a moment to report its device
+                while time.time() < deadline and audio.status()["running"] and not audio.playing_on:
+                    time.sleep(0.1)
+                return self._json(200, audio.status())
+            # "Sample from PC": make the MPC the computer's default output (on) or put the old one back (off)
             if u.path != "/route":
                 return self._json(404, {"error": "not found"})
             want_on = parse_qs(u.query).get("on", ["1"])[0] == "1"
@@ -310,6 +407,12 @@ def make_handler(screen, quality, fps, page, route_name="MPC Sample"):
                 return self.single(parse_qs(u.query))
             if u.path == "/screen.mjpg":
                 return self.stream()
+            if u.path == "/audio":
+                if audio is None:
+                    return self._json(200, {"disabled": True})
+                st = audio.status()
+                st.update(audio.outputs())
+                return self._json(200, st)
             if u.path == "/route":
                 try:
                     import audio_route
@@ -465,7 +568,8 @@ def main():
     # the default is already used by another app (a common cause of a blank screen panel).
     ThreadingHTTPServer.allow_reuse_address = True
     page = lambda: load_page(args.page)
-    handler = make_handler(screen, args.quality, args.fps, page, route_name=args.audio_in)
+    audio = None if args.no_audio else AudioManager(args)
+    handler = make_handler(screen, args.quality, args.fps, page, route_name=args.audio_in, audio=audio)
     candidates = [args.port] + [p for p in PAGE_PORTS if p != args.port]
     srv = None
     for p in candidates:
@@ -498,10 +602,11 @@ def main():
         atexit.register(lambda: audio_route.status(args.audio_in).get("pending_restore") and audio_route.restore())
     except Exception:
         pass
-    audio_proc = None if args.no_audio else start_audio(args)
-    if audio_proc is not None:
+    if audio is not None:
+        # --audio-out wins; otherwise the output last picked in the page's "Hear on" menu
+        audio.start(args.audio_out or load_settings().get("audio_out"))
         import atexit
-        atexit.register(lambda: audio_proc.poll() is None and audio_proc.terminate())
+        atexit.register(audio.stop)
 
     # Keep the web server up and reconnect to the MPC whenever the stream drops, so a blip never
     # takes the page down. The last frame stays on screen while reconnecting.

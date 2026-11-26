@@ -82,12 +82,13 @@ python3 screen_bridge.py 192.168.155.1 --password YOURPASSWORD   # Windows: py s
 ## Audio
 
 The launcher starts the audio automatically. It plays the MPC's **USB In 1/2** on your default output, alongside your other
-apps' sound. On Windows you can add `--audio-exclusive` for the lowest possible latency (WASAPI exclusive mode) — but then
+apps' sound. Pick a different output (headphones, speakers…) any time with **Hear on** in the page — it's remembered.
+Before playing it measures your system's audio timing for half a second and sizes its buffer to fit, so it doesn't drop out. On Windows you can add `--audio-exclusive` for the lowest possible latency (WASAPI exclusive mode) — but then
 other apps can't play on that output while it runs. On macOS it uses Core Audio, which is low-latency and always shared.
 
 | Option (add after `start.bat` / `start.command` in a terminal, or after the command) | Effect |
 |---|---|
-| `--audio-out "Headphones"` | Pick the output by (part of) its name. `py usb_audio.py --list` shows the names. |
+| `--audio-out "Headphones"` | Pick the output by (part of) its name (or use **Hear on** in the page). `py usb_audio.py --list` shows the names. |
 | `--audio-blocksize 64` | Even lower latency. `256` if you hear dropouts. |
 | `--audio-exclusive` | Windows: lowest latency, but other apps go silent on that output while it runs. |
 | `--audio-stats` | Print buffer/clock stats every 5 s. |

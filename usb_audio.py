@@ -54,7 +54,19 @@ class DriftBridge:
 
     MAX_CORR = 0.002
 
-    def __init__(self, chans, ratio0, target, fs_out, size=1 << 15):
+    def __init__(self, chans, ratio0, target, fs_out, size=1 << 15, margin=64, measure=True):
+        # Before playing, watch the real callback timing for half a second ("virtual buffer") and size
+        # the buffer to how far it dips between callbacks + a margin. Smooth Core Audio / exclusive
+        # WASAPI blocks give a small buffer; Windows shared mode's 10 ms bursts get what they need.
+        self.measuring = measure
+        self.margin = margin
+        self._v = 0.0
+        self._vs = []
+        self._pulled = 0
+        self._maxframes = 0
+        self.measure_frames = int(0.5 * fs_out)
+        self.measured = None            # {"dip": ..., "target": ...} once measured
+        self.restarts = 0
         self.N = size
         self.mask = size - 1
         self.buf = np.zeros((size, chans), dtype=np.float32)
@@ -108,16 +120,35 @@ class DriftBridge:
         if first < n:
             self.buf[:n - first] = x[first:]
         self.w += n                     # publish after the data is in place
+        if self.measuring:
+            self._v += n
 
     def pull(self, out):
         frames = len(out)
         w = self.w
         fill = w - self.r
+        if self.measuring:
+            self._vs.append(self._v)    # what a buffer would hold right before this pull
+            self._v -= frames * self.ratio0
+            self._pulled += frames
+            self._maxframes = max(self._maxframes, frames)
+            out[:] = 0
+            if self._pulled >= self.measure_frames:
+                vs = np.array(self._vs[len(self._vs) // 2:])     # skip the start-up transient
+                dip = float(vs.mean() - vs.min()) if len(vs) else 0.0
+                need = self._maxframes * self.ratio0 + (self._shalf + 2 if self.use_sinc else 3)
+                self.target = max(self.target, 1.3 * dip + need + self.margin)   # +30%: half a second can miss the worst dip
+                self.measured = {"dip": dip, "target": self.target}
+                self.measuring = False
+            return
         if not self.started:
             if fill < self.target + 4:
                 out[:] = 0
                 return
             self.started = True
+            if self.restarts:                         # after a dropout: short fade, it's mid-stream
+                self.fade_n = max(1, int(0.03 * self.fs_out))
+            self.restarts += 1
             self.r = w - self.target
             fill = self.target
             self.fill_s = fill
@@ -185,6 +216,32 @@ def list_devices(sd):
     print("\nHost APIs:")
     for i, a in enumerate(sd.query_hostapis()):
         print("  [%d] %-14s default out: %s" % (i, a["name"], a["default_output_device"]))
+
+
+def print_outputs_json(sd, inp):
+    """Outputs you can listen on (never the MPC itself), for the page's "Hear on" menu."""
+    import json
+    api = wasapi_api(sd)
+    if api is None:
+        try:
+            api = sd.default.hostapi
+        except Exception:
+            api = None
+    names, seen = [], set()
+    for d in sd.query_devices():
+        if d["max_output_channels"] <= 0 or inp.lower() in d["name"].lower():
+            continue
+        if api is not None and d["hostapi"] != api:
+            continue
+        if d["name"] not in seen:
+            seen.add(d["name"]); names.append(d["name"])
+    default = None
+    try:
+        idx = sd.query_hostapis()[api]["default_output_device"] if api is not None else sd.default.device[1]
+        default = sd.query_devices(idx)["name"] if idx is not None and idx >= 0 else None
+    except Exception:
+        pass
+    print(json.dumps({"outputs": names, "default": default}))
 
 
 def wasapi_api(sd):
@@ -290,11 +347,15 @@ def run(args):
     in_idx, out_idx = resolve(sd, args.inp, args.out)
     di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
     chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
-    exclusive = IS_WIN and args.exclusive and not args.shared   # WASAPI exclusive: Windows only, opt-in
-    fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, exclusive)
+    # Windows: take the MPC's INPUT exclusively (smooth, low-latency blocks; it blocks no one but another
+    # app recording the MPC, and falls back to shared if one is). The OUTPUT stays shared so your other
+    # apps keep playing, unless --exclusive. --shared makes both sides shared.
+    in_excl = IS_WIN and not args.shared
+    out_excl = IS_WIN and args.exclusive and not args.shared
+    fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, out_excl)
     bs = args.blocksize
-    target = bs + int(bs * fs_in / fs_out) + args.margin       # one block each side + safety margin
-    bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out)
+    target = bs + int(bs * fs_in / fs_out) + args.margin       # a floor; the bridge measures the real need
+    bridge = DriftBridge(chans, fs_in / fs_out, target, fs_out, margin=args.margin)
     prio = raise_priority()
 
     def on_in(indata, frames, t, status):
@@ -305,31 +366,36 @@ def run(args):
         if args.gain != 1.0:
             outdata *= args.gain
 
-    si, mode_in = open_stream(sd, "in", in_idx, fs_in, chans, bs, exclusive, on_in)
-    so, mode_out = open_stream(sd, "out", out_idx, fs_out, chans, bs, exclusive, on_out)
+    si, mode_in = open_stream(sd, "in", in_idx, fs_in, chans, bs, in_excl, on_in)
+    so, mode_out = open_stream(sd, "out", out_idx, fs_out, chans, bs, out_excl, on_out)
     with si, so:
-        lat_ms = 1000.0 * (si.latency + so.latency) + 1000.0 * target / fs_in
+        dev_ms = 1000.0 * (si.latency + so.latency)
+        lat_ms = dev_ms + 1000.0 * target / fs_in
         print("MPC audio -> your output   [clean: drift-corrected, %s in / %s out%s]"
               % (mode_in, mode_out, ", high priority" if prio else ""), flush=True)
         print("  in : [%d] %s @ %d Hz" % (in_idx, di["name"], fs_in), flush=True)
         print("  out: [%d] %s @ %d Hz" % (out_idx, do["name"], fs_out), flush=True)
-        print("  %d ch, block %d, buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
-              % (chans, bs, target, lat_ms), flush=True)
+        print("  %d ch, block %d. Measuring your system's audio timing for half a second..." % (chans, bs), flush=True)
         if IS_MAC:
             print("  Hearing nothing? System Settings > Privacy & Security > Microphone: allow Terminal "
                   "(macOS treats the MPC's USB input like a microphone), then start again.", flush=True)
         seen = 0
+        reported = False
         t_stats = time.time()
         while True:
             time.sleep(0.25)
+            if bridge.measured and not reported:
+                reported = True
+                print("  ready: buffer %d frames  ->  about %.1f ms total latency. Ctrl+C to stop."
+                      % (bridge.target, dev_ms + 1000.0 * bridge.target / fs_in), flush=True)
             if bridge.dropouts != seen:
                 seen = bridge.dropouts
-                print("  audio dropout #%d — if these keep coming, use a larger --blocksize (e.g. %d)"
-                      % (seen, bs * 2), flush=True)
+                print("  audio dropout #%d — the buffer grew to %d frames (%.1f ms) to stop it happening again"
+                      % (seen, bridge.target, 1000.0 * bridge.target / fs_in), flush=True)
             if args.stats and time.time() - t_stats > 5:
                 t_stats = time.time()
                 print("  stats: fill %.0f / %d frames, clock correction %+.0f ppm, dropouts %d"
-                      % (bridge.fill_s or 0, target, bridge.corr * 1e6, bridge.dropouts), flush=True)
+                      % (bridge.fill_s or 0, bridge.target, bridge.corr * 1e6, bridge.dropouts), flush=True)
 
 
 def run_tight(args):
@@ -356,6 +422,7 @@ def run_tight(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true", help="list audio devices and exit")
+    ap.add_argument("--list-outputs-json", action="store_true", help=argparse.SUPPRESS)  # for the page's "Hear on" menu
     ap.add_argument("--in", dest="inp", default="MPC Sample", help='input name (default "MPC Sample")')
     ap.add_argument("--out", dest="out", default=None, help="output name (default: system output)")
     ap.add_argument("--blocksize", type=int, default=128, help="frames per block (default 128)")
@@ -375,6 +442,8 @@ def main():
         sys.exit("audio off — sounddevice could not load (install: py -m pip install sounddevice numpy): %s" % e)
     if args.list:
         return list_devices(sd)
+    if args.list_outputs_json:
+        return print_outputs_json(sd, args.inp)
     try:
         (run_tight if args.tight else run)(args)
     except KeyboardInterrupt:

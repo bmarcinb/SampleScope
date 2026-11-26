@@ -341,6 +341,7 @@
   <h1><b>Sample</b>Scope <span class="ver" id="ver"></span></h1>
   <select id="input" title="MIDI input"><option>no MIDI inputs</option></select>
   <select id="output" title="Where the on-screen pads and keyboard play (MIDI out)"><option value="off">Play on: off</option></select>
+  <select id="hearOn" title="Where you hear the MPC's sound (headphones, speakers...)" style="display:none"></select>
   <span class="status"><span class="dot" id="dot"></span><span id="statusText">starting…</span></span>
   <span class="spacer"></span>
   <select id="themeSel" title="Theme">
@@ -1058,6 +1059,41 @@ panels.forEach(p => {
 });
 window.addEventListener("resize", () => requestAnimationFrame(fitMain));
 
+// ---- Hear on: which output plays the MPC's sound ----------------------------------------------
+// Picking one restarts only the audio part on that device (the screen and pads keep going) and is
+// remembered for next time. "System default" follows whatever the computer's default output is.
+const hearSel = $("hearOn");
+async function loadAudio() {
+  if (!SERVED) return;
+  try {
+    const j = await (await fetch("/audio", { cache: "no-store" })).json();
+    if (j.disabled) return;
+    hearSel.innerHTML = "";
+    hearSel.add(new Option("Hear on: system default" + (j.default ? " (" + j.default + ")" : ""), ""));
+    (j.outputs || []).forEach(n => hearSel.add(new Option("Hear on: " + n, n)));
+    const cur = j.requested || "";
+    if (cur && ![...hearSel.options].some(o => o.value === cur)) hearSel.add(new Option("Hear on: " + cur + " (not connected)", cur));
+    hearSel.value = cur;
+    hearSel.title = j.playing_on ? "Playing on: " + j.playing_on : "Where you hear the MPC's sound";
+    hearSel.style.display = "";
+  } catch (e) {}
+}
+hearSel.addEventListener("change", async () => {
+  const v = hearSel.value;
+  hearSel.disabled = true;
+  portTag = "";
+  log("switching the MPC's sound to " + (v || "the system default") + "...");
+  try {
+    const j = await (await fetch("/audio?out=" + encodeURIComponent(v), { method: "POST" })).json();
+    log(j.playing_on ? "the MPC's sound now plays on " + j.playing_on
+                     : "audio restarted - if you hear nothing, check the SampleScope window", true);
+  } catch (e) {
+    log("Hear on: the bridge isn't reachable", true);
+  }
+  hearSel.disabled = false;
+  loadAudio();
+});
+
 // ---- Sample from PC ---------------------------------------------------------------------------
 // The bridge can make the MPC the computer's default sound output, so whatever plays here goes into
 // the MPC over USB and can be sampled with Source: USB. You still hear it: with the MPC's Monitor on,
@@ -1095,6 +1131,7 @@ setInterval(routeStatus, 4000);
 // ---- Start --------------------------------------------------------------------------------------
 setTheme(document.documentElement.dataset.theme || "default");
 routeStatus();
+loadAudio();
 if (SERVED) fetch("/version").then(r => r.ok ? r.text() : "").then(v => { if (v) $("ver").textContent = "v" + v.trim(); }).catch(() => {});
 applyLayout();
 if (new URLSearchParams(location.search).has("obs")) document.body.classList.add("obs");

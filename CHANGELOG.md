@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+- **Hear on**: choose where you hear the MPC (headphones, speakers, TV…) from a menu in the page. Switching restarts only
+  the audio, and your choice is remembered.
+- **No more dropouts on Windows**: before playing, the audio measures your system's real timing and sizes its buffer to
+  fit (Windows' shared mode delivers sound in 10 ms bursts, which emptied the old fixed buffer). If a dropout ever
+  happens later, it recovers in 30 ms instead of 150.
+- **Windows default**: the MPC's input is taken exclusively (smooth, low latency — it blocks nobody but another app
+  recording from the MPC, and falls back to shared), your output stays shared so other apps keep playing. About 12 ms
+  of buffer instead of growing past 50 ms.
+- **Sample from PC**: a visible reminder to set the MPC's Source to **USB** (it stays on Mic with a computer connected).
+
 ## [1.1.0-beta.1] - 2026-11-26
 
 Test build of the next version, from the `pc-sampling` branch. Please report anything that breaks.
