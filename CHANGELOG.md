@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] - 2026-11-26
+
+Windows sound and screen polish. macOS audio is unchanged (verified bit-for-bit identical to 1.1.0).
 
 - **Crisp** (Windows): one click plays the MPC untouched — exclusive mode skips Windows' mixer, effects/EQ software and
   resampling, like the Mac. Remembered; the page tells you if another app is holding the output.
