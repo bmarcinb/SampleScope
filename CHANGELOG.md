@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- **Sample from PC**: one button makes the MPC the computer's sound output, so anything playing on the computer can be
+  sampled (MPC Source: USB) without unplugging SampleScope. Click again — or just close SampleScope — to get your normal
+  output back; it's restored on the next start even after a crash. Windows and macOS.
+- **Windows: your other apps stay audible.** Audio now uses WASAPI shared mode by default (like macOS). The previous
+  lowest-latency mode, which silenced other apps, is still there as `--audio-exclusive`.
+- SampleScope's own audio never plays into the MPC, so there's no echo loop when the MPC is the default output.
+
 ## [1.0.0] - 2026-11-26
 
 First stable release, for **Windows** and **macOS** (both tested with a real MPC Sample).

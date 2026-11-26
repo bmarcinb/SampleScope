@@ -18,7 +18,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-COMMON = ["screen_bridge.py", "usb_audio.py", "beat_player.py", "samplescope.html", "requirements.txt",
+COMMON = ["screen_bridge.py", "usb_audio.py", "audio_route.py", "beat_player.py", "samplescope.html", "requirements.txt",
           "requirements-beats.txt", "README.md", "LICENSE", "VERSION", "docs/PROTOCOL.md"]
 PLATFORM = {"windows": ["install.bat", "start.bat"], "macos": ["install.command", "start.command"]}
 

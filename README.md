@@ -81,21 +81,34 @@ python3 screen_bridge.py 192.168.155.1 --password YOURPASSWORD   # Windows: py s
 
 ## Audio
 
-The launcher starts the audio automatically. It plays the MPC's **USB In 1/2** on your default output. On Windows it uses
-WASAPI exclusive mode for the lowest latency (other apps can't use that output while it runs — add `--audio-shared` to share it).
-On macOS it uses Core Audio, which is low-latency and shares the output with other apps anyway.
+The launcher starts the audio automatically. It plays the MPC's **USB In 1/2** on your default output, alongside your other
+apps' sound. On Windows you can add `--audio-exclusive` for the lowest possible latency (WASAPI exclusive mode) — but then
+other apps can't play on that output while it runs. On macOS it uses Core Audio, which is low-latency and always shared.
 
 | Option (add after `start.bat` / `start.command` in a terminal, or after the command) | Effect |
 |---|---|
 | `--audio-out "Headphones"` | Pick the output by (part of) its name. `py usb_audio.py --list` shows the names. |
 | `--audio-blocksize 64` | Even lower latency. `256` if you hear dropouts. |
-| `--audio-shared` | Windows: share the output with other apps (a few ms more latency). |
+| `--audio-exclusive` | Windows: lowest latency, but other apps go silent on that output while it runs. |
 | `--audio-stats` | Print buffer/clock stats every 5 s. |
 | `--no-audio` | Screen and pads only. |
 
 How it stays clean: the MPC and your sound card run on two different clocks. SampleScope keeps a tiny buffer between them
 and adjusts playback speed by a few millionths (inaudible) so they never drift apart, and the buffer grows by itself if your PC
 ever can't keep up. It runs as its own high-priority process so the screen never interrupts it.
+
+## Sample from PC
+
+The MPC Sample has one USB port, so while SampleScope uses it you can't plug a phone in to sample from. You don't need to:
+anything the **computer** plays can go into the MPC over the same cable.
+
+1. Click **Sample from PC** in the page. Everything this computer plays now goes into the MPC (it becomes the default output).
+2. On the MPC: **SHIFT + SAMPLE → Source: USB, Monitor: On**. You hear the sound through the MPC, in your headphones as usual.
+3. Play the YouTube video, track or file, and press **SAMPLE RECORD** (or SHIFT + SAMPLE RECORD to grab the last 25 seconds).
+4. Click **Sample from PC** again to put your normal sound output back. Closing SampleScope also puts it back — even after a
+   crash, it's restored on the next start.
+
+SampleScope's own audio never plays into the MPC, so there's no echo loop.
 
 ## Themes
 
@@ -130,7 +143,7 @@ py -3.12 beat_player.py                              # play (Ctrl+C to stop); --
 | Pads don't light up | MIDI Config → set the **MIDI port** to **USB**. Close FL Studio/DAWs that hold the MPC's MIDI port. Try **Learn pads**. |
 | Clicking pads / keyboard doesn't play the MPC | MIDI Config → **Pad MIDI In: On**. Check **Play on** shows the MPC, and that no other app holds its MIDI output. |
 | Audio dropout messages | Use `--audio-blocksize 256`. |
-| Audio won't open | Another app holds the output in exclusive mode — use `--audio-shared` or close it. |
+| Audio won't open | Another app holds the output in exclusive mode — close it, or drop `--audio-exclusive` if you used it. |
 | **Mac:** no sound | System Settings → Privacy & Security → **Microphone** → allow **Terminal**, then run `start.command` again. |
 | **Mac:** "unidentified developer" | Right-click the `.command` file → **Open** → **Open** (only needed the first time). |
 | **Mac:** pads don't show in Safari | Safari has no Web MIDI — open the address in Chrome or Edge. |

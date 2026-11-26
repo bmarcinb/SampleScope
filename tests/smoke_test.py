@@ -180,6 +180,8 @@ def test_web():
     check("screen.jpg placeholder", st == 200 and body[:2] == b"\xff\xd8")
     st, _, _ = get("/assets/..%2Fscreen_bridge.py")
     check("path outside assets/ refused", st == 404)
+    st, ct, body = get("/route")
+    check("/route answers with JSON", st == 200 and "json" in ct and body.startswith(b"{"), body[:80].decode(errors="replace"))
     srv.shutdown()
 
 
@@ -234,10 +236,41 @@ def test_sound_library():
         check("WASAPI present on Windows", any("WASAPI" in a for a in apis), str(apis))
 
 
+# ---------------------------------------------------------------------------------------------
+# 5. "Sample from PC": switching the default sound output (Windows / macOS)
+# ---------------------------------------------------------------------------------------------
+
+def test_route():
+    import audio_route as ar
+    if not (ar.IS_WIN or ar.IS_MAC):
+        print("SKIP  sound output switching (Windows and macOS only)")
+        return
+    try:
+        outs = ar.list_outputs()
+        cur = ar.default_output()
+    except ar.RouteError as e:
+        check("list sound outputs", False, str(e))
+        return
+    check("list sound outputs", True, "%d outputs, default %s" % (len(outs), cur["name"] if cur else None))
+    if not cur or len(outs) < 2:
+        print("SKIP  switch round trip (this machine has fewer than 2 outputs)")
+        return
+    other = next(o for o in outs if o["id"] != cur["id"])
+    moved = False
+    try:
+        ar.set_default_output(other["id"])
+        moved = ar.default_output()["id"] == other["id"]
+    finally:
+        ar.set_default_output(cur["id"])
+    check("switch the default output and back", moved and ar.default_output()["id"] == cur["id"],
+          "%s -> %s -> %s" % (cur["name"], other["name"], ar.default_output()["name"]))
+
+
 if __name__ == "__main__":
     test_protocol()
     test_web()
     test_audio_engine()
     test_sound_library()
+    test_route()
     print("\n%s" % ("ALL PASSED" if not FAILS else "FAILED: " + ", ".join(FAILS)))
     sys.exit(1 if FAILS else 0)

@@ -17,7 +17,7 @@ Password can also come from the MPC_RSCR_PASSWORD environment variable (keeps it
 process list). Get a password by turning Remote Screen on in the MPC's MIDI Config > Dev
 Enhancements (Beta); it only works over the USB-network connection.
 """
-import argparse, hashlib, hmac, io, os, socket, struct, sys, threading, time
+import argparse, hashlib, hmac, io, json, os, socket, struct, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import lz4.block
@@ -231,8 +231,8 @@ def start_audio(args):
            "--margin", str(args.audio_margin)]
     if args.audio_out:
         cmd += ["--out", args.audio_out]
-    if args.audio_shared:
-        cmd.append("--shared")
+    if args.audio_exclusive and not args.audio_shared:
+        cmd.append("--exclusive")
     if args.audio_tight:
         cmd.append("--tight")
     if args.audio_stats:
@@ -270,7 +270,7 @@ def load_page(path=None):
     return PAGE
 
 
-def make_handler(screen, quality, fps, page):
+def make_handler(screen, quality, fps, page, route_name="MPC Sample"):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -280,6 +280,29 @@ def make_handler(screen, quality, fps, page):
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
 
+        def _json(self, code, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            # "Sample from PC": make the MPC the computer's default output (on) or put the old one back (off)
+            from urllib.parse import urlparse, parse_qs
+            u = urlparse(self.path)
+            if u.path != "/route":
+                return self._json(404, {"error": "not found"})
+            want_on = parse_qs(u.query).get("on", ["1"])[0] == "1"
+            try:
+                import audio_route
+                res = audio_route.route_to(route_name) if want_on else audio_route.restore()
+                return self._json(200, res)
+            except Exception as e:
+                return self._json(500, {"error": str(e)})
+
         def do_GET(self):
             from urllib.parse import urlparse, parse_qs
             u = urlparse(self.path)
@@ -287,6 +310,12 @@ def make_handler(screen, quality, fps, page):
                 return self.single(parse_qs(u.query))
             if u.path == "/screen.mjpg":
                 return self.stream()
+            if u.path == "/route":
+                try:
+                    import audio_route
+                    return self._json(200, audio_route.status(route_name))
+                except Exception as e:
+                    return self._json(200, {"on": False, "unsupported": True, "error": str(e)})
             if u.path == "/version":
                 v = app_version().encode()
                 self.send_response(200)
@@ -397,7 +426,9 @@ def main():
     ap.add_argument("--audio-out", default=None, help="audio output name (default: system output)")
     ap.add_argument("--audio-blocksize", type=int, default=128, help="audio frames/block (default 128; 64 = less delay, 256 = more headroom)")
     ap.add_argument("--audio-margin", type=int, default=64, help="extra audio buffer frames (default 64; it also grows by itself after a dropout)")
-    ap.add_argument("--audio-shared", action="store_true", help="WASAPI shared instead of exclusive (use if exclusive won't open)")
+    ap.add_argument("--audio-exclusive", action="store_true",
+                    help="Windows: lowest audio latency (WASAPI exclusive), but other apps go silent while it runs")
+    ap.add_argument("--audio-shared", action="store_true", help=argparse.SUPPRESS)   # shared is the default now; kept for old commands
     ap.add_argument("--audio-tight", action="store_true", help="old direct full-duplex audio: lowest latency, no drift correction")
     ap.add_argument("--audio-stats", action="store_true", help="print audio buffer/clock stats every 5 s")
     ap.add_argument("--audio-safe", action="store_true", help=argparse.SUPPRESS)   # old flag; clean mode is the default now
@@ -434,7 +465,7 @@ def main():
     # the default is already used by another app (a common cause of a blank screen panel).
     ThreadingHTTPServer.allow_reuse_address = True
     page = lambda: load_page(args.page)
-    handler = make_handler(screen, args.quality, args.fps, page)
+    handler = make_handler(screen, args.quality, args.fps, page, route_name=args.audio_in)
     candidates = [args.port] + [p for p in PAGE_PORTS if p != args.port]
     srv = None
     for p in candidates:
@@ -456,6 +487,17 @@ def main():
 
     if not args.no_browser:
         threading.Timer(1.0, open_browser, args=(url,)).start()
+    # "Sample from PC" left on by a previous run that stopped abruptly? Put the old output back first,
+    # before the audio starts (so the audio picks the real output, not the MPC).
+    try:
+        import audio_route
+        if audio_route.status(args.audio_in).get("pending_restore"):
+            r = audio_route.restore()
+            print("  restored your sound output to %s (Sample from PC was left on)" % r.get("output"), flush=True)
+        import atexit
+        atexit.register(lambda: audio_route.status(args.audio_in).get("pending_restore") and audio_route.restore())
+    except Exception:
+        pass
     audio_proc = None if args.no_audio else start_audio(args)
     if audio_proc is not None:
         import atexit

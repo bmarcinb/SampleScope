@@ -347,6 +347,7 @@
   <button id="layoutResetBtn" title="Put every panel back where it started">Reset layout</button>
   <button id="learnBtn" title="Click a pad here, then hit the pad on the MPC">Learn pads</button>
   <button id="resetBtn" title="Clear hit counters">Reset counts</button>
+  <button id="routeBtn" style="display:none" title="Send everything this computer plays into the MPC so it can sample it (MPC: Source USB). Click again to switch back.">Sample from PC</button>
   <button id="compactBtn" title="Only the screen and pads (good for streaming). Press Esc to toggle.">Compact</button>
 </header>
 <!-- the way back out of compact view: shows while the mouse moves, hides for clean recordings -->
@@ -1043,8 +1044,42 @@ panels.forEach(p => {
 });
 window.addEventListener("resize", () => requestAnimationFrame(fitMain));
 
+// ---- Sample from PC ---------------------------------------------------------------------------
+// The bridge can make the MPC the computer's default sound output, so whatever plays here goes into
+// the MPC over USB and can be sampled with Source: USB. You still hear it: with the MPC's Monitor on,
+// it comes back through the MPC to your headphones. Clicking again restores the previous output.
+const routeBtn = $("routeBtn");
+async function routeStatus() {
+  if (!SERVED) return;
+  try {
+    const j = await (await fetch("/route", { cache: "no-store" })).json();
+    if (j.unsupported) { routeBtn.style.display = "none"; return; }
+    routeBtn.style.display = "";
+    routeBtn.classList.toggle("on", !!j.on);
+    routeBtn.textContent = j.on ? "Sample from PC: ON" : "Sample from PC";
+  } catch (e) {}
+}
+routeBtn.addEventListener("click", async () => {
+  const on = !routeBtn.classList.contains("on");
+  routeBtn.disabled = true;
+  portTag = "";
+  try {
+    const j = await (await fetch("/route?on=" + (on ? 1 : 0), { method: "POST" })).json();
+    if (j.error) log("Sample from PC: " + j.error, true);
+    else if (on) log(`Sample from PC is ON - this computer's sound now goes into the MPC (was: ${j.previous || "?"}). ` +
+                     "On the MPC: SHIFT+SAMPLE > Source: USB, Monitor: On, then SAMPLE RECORD.", true);
+    else log(`Sample from PC is off - sound is back on ${j.output || "your previous output"}.`, true);
+  } catch (e) {
+    log("Sample from PC: the bridge isn't reachable", true);
+  }
+  routeBtn.disabled = false;
+  routeStatus();
+});
+setInterval(routeStatus, 4000);
+
 // ---- Start --------------------------------------------------------------------------------------
 setTheme(document.documentElement.dataset.theme || "default");
+routeStatus();
 if (SERVED) fetch("/version").then(r => r.ok ? r.text() : "").then(v => { if (v) $("ver").textContent = "v" + v.trim(); }).catch(() => {});
 applyLayout();
 if (new URLSearchParams(location.search).has("obs")) document.body.classList.add("obs");

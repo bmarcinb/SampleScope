@@ -18,10 +18,11 @@ List devices:             py usb_audio.py --list               (macOS: python3 u
 Run:                      py usb_audio.py
 Pick output:              py usb_audio.py --out "Headphones"
 Lower latency:            py usb_audio.py --blocksize 64      (raise to 256 if you hear dropouts)
-Shared mode (Windows):    py usb_audio.py --shared            (if exclusive won't open)
+Exclusive (Windows):      py usb_audio.py --exclusive         (lowest latency, but other apps go silent)
 Status every few seconds: py usb_audio.py --stats
 
-Windows uses WASAPI (exclusive mode by default). macOS uses Core Audio, which is low-latency as it
+Windows uses WASAPI in shared mode, so your other apps stay audible; --exclusive trades that for the
+lowest latency (other apps can't play while it runs). macOS uses Core Audio, which is low-latency as it
 is; the first run asks permission for Terminal to use the microphone (that is how macOS gates every
 audio input, including the MPC's USB input) - allow it, or the MPC will be silent.
 
@@ -219,6 +220,13 @@ def resolve(sd, inp, out):
         out_idx = sd.query_hostapis()[api]["default_output_device"]
     else:
         out_idx = sd.default.device[1]
+    # Never play into the MPC itself: if the default output is the MPC (e.g. "Sample from PC" is on),
+    # its own sound would loop back into it. Use the first other output on the same host API instead.
+    if out_idx is not None and out_idx >= 0 and inp.lower() in sd.query_devices(out_idx)["name"].lower():
+        others = [i for i, d in enumerate(sd.query_devices())
+                  if d["max_output_channels"] > 0 and inp.lower() not in d["name"].lower()
+                  and (api is None or d["hostapi"] == api)]
+        out_idx = others[0] if others else None
     if out_idx is None or out_idx < 0:
         raise SystemExit('No output matching %r. Run "py usb_audio.py --list".' % (out or "default"))
     return in_idx, out_idx
@@ -282,7 +290,7 @@ def run(args):
     in_idx, out_idx = resolve(sd, args.inp, args.out)
     di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
     chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
-    exclusive = IS_WIN and not args.shared          # WASAPI exclusive: Windows only
+    exclusive = IS_WIN and args.exclusive and not args.shared   # WASAPI exclusive: Windows only, opt-in
     fs_in, fs_out = pick_rates(sd, in_idx, out_idx, chans, exclusive)
     bs = args.blocksize
     target = bs + int(bs * fs_in / fs_out) + args.margin       # one block each side + safety margin
@@ -331,7 +339,7 @@ def run_tight(args):
     di, do = sd.query_devices(in_idx), sd.query_devices(out_idx)
     chans = min(2, di["max_input_channels"], do["max_output_channels"]) or 1
     sr = int(di["default_samplerate"])
-    extra = sd.WasapiSettings(exclusive=True) if (IS_WIN and not args.shared) else None
+    extra = sd.WasapiSettings(exclusive=True) if (IS_WIN and args.exclusive and not args.shared) else None
     raise_priority()
 
     def cb(indata, outdata, frames, t, status):
@@ -352,8 +360,9 @@ def main():
     ap.add_argument("--out", dest="out", default=None, help="output name (default: system output)")
     ap.add_argument("--blocksize", type=int, default=128, help="frames per block (default 128)")
     ap.add_argument("--margin", type=int, default=64, help="extra buffer frames against dropouts (default 64)")
-    ap.add_argument("--shared", action="store_true", help="Windows: WASAPI shared instead of exclusive (macOS ignores it)")
-    ap.add_argument("--exclusive", action="store_true", help=argparse.SUPPRESS)   # the default; kept for old commands
+    ap.add_argument("--exclusive", action="store_true",
+                    help="Windows: WASAPI exclusive mode - lowest latency, but other apps can't play while it runs")
+    ap.add_argument("--shared", action="store_true", help=argparse.SUPPRESS)      # shared is the default now; kept for old commands
     ap.add_argument("--safe", action="store_true", help=argparse.SUPPRESS)        # old flag; clean mode is the default now
     ap.add_argument("--tight", action="store_true", help="old full-duplex path: lowest latency, may click")
     ap.add_argument("--gain", type=float, default=1.0, help="output gain (default 1.0)")
