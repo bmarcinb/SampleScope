@@ -127,6 +127,15 @@
 
   body.compact header, body.compact #p-knobs, body.compact #p-log, body.compact #p-meters,
   body.compact .screen .cap { display: none; }
+  .routeNote {
+    display: none; position: relative; z-index: 59; padding: 8px 16px; font-size: 13px;
+    background: var(--panel); color: var(--text); border-bottom: 2px solid var(--accent);
+    box-shadow: inset 4px 0 0 var(--accent);
+  }
+  .routeNote b { font-weight: 700; color: var(--accent); }
+  body.routing .routeNote { display: block; }
+  html[data-theme="mindgrinder"] .routeNote, html[data-theme="amber"] .routeNote { font-size: 18px; }
+  html[data-theme="pocket"] .routeNote { font-size: 9px; line-height: 1.7; }
   .exitc { display: none; position: fixed; top: 12px; right: 12px; z-index: 90; opacity: 0; transition: opacity .35s; }
   body.compact .exitc { display: block; }
   body.compact.mousey .exitc, .exitc:hover, .exitc:focus-visible { opacity: 1; }
@@ -350,6 +359,11 @@
   <button id="routeBtn" style="display:none" title="Send everything this computer plays into the MPC so it can sample it (MPC: Source USB). Click again to switch back.">Sample from PC</button>
   <button id="compactBtn" title="Only the screen and pads (good for streaming). Press Esc to toggle.">Compact</button>
 </header>
+<div class="routeNote" id="routeNote">
+  <b>Sample from PC is on</b> - everything this computer plays goes into the MPC.
+  On the MPC: <b>SHIFT + SAMPLE</b> &rarr; <b>Source: USB</b> (not Mic) &middot; <b>Monitor: On</b>, then <b>SAMPLE RECORD</b>.
+  Click <b>Sample from PC</b> again when you're done.
+</div>
 <!-- the way back out of compact view: shows while the mouse moves, hides for clean recordings -->
 <button id="exitCompact" class="exitc" title="Leave compact view (Esc)">⤢ Exit compact</button>
 
@@ -1056,6 +1070,7 @@ async function routeStatus() {
     if (j.unsupported) { routeBtn.style.display = "none"; return; }
     routeBtn.style.display = "";
     routeBtn.classList.toggle("on", !!j.on);
+    document.body.classList.toggle("routing", !!j.on);
     routeBtn.textContent = j.on ? "Sample from PC: ON" : "Sample from PC";
   } catch (e) {}
 }
