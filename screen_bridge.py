@@ -251,6 +251,10 @@ class AudioManager:
         self.proc = None
         self.requested = None          # output name asked for (None = system default)
         self.playing_on = None         # output the audio actually opened (from its startup line)
+        # "Crisp" (Windows): exclusive output - the MPC's sound goes to the device untouched, skipping
+        # Windows' mixer, effects and resampling; other apps can't play on that output meanwhile.
+        self.exclusive = bool(args.audio_exclusive or load_settings().get("audio_exclusive"))
+        self.out_mode = None           # "exclusive" / "shared" - what the audio actually got
         self.lock = threading.Lock()
         self._outputs = (0.0, None)
 
@@ -260,7 +264,7 @@ class AudioManager:
                "--margin", str(a.audio_margin)]
         if out:
             cmd += ["--out", out]
-        if a.audio_exclusive and not a.audio_shared:
+        if self.exclusive and not a.audio_shared:
             cmd.append("--exclusive")
         if a.audio_tight:
             cmd.append("--tight")
@@ -268,14 +272,16 @@ class AudioManager:
             cmd.append("--stats")
         return cmd
 
-    def start(self, out=None):
+    def start(self, out=None, exclusive=None):
         import subprocess
         if not os.path.isfile(self.script):
             print("audio off — usb_audio.py is not next to this script", flush=True)
             return False
         with self.lock:
             self._stop_locked()
-            self.requested, self.playing_on = out, None
+            if exclusive is not None:
+                self.exclusive = bool(exclusive)
+            self.requested, self.playing_on, self.out_mode = out, None, None
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
             try:
                 self.proc = subprocess.Popen(self._cmd(out), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -296,6 +302,9 @@ class AudioManager:
             m = re.match(r"\s*out:\s*\[\d+\]\s*(.*?)\s*@\s*\d+", line)
             if m and proc is self.proc:
                 self.playing_on = m.group(1)
+            m = re.search(r"\[clean: drift-corrected, (\w+) in / (\w+) out", line)
+            if m and proc is self.proc:
+                self.out_mode = m.group(2)
 
     def _stop_locked(self):
         p, self.proc = self.proc, None
@@ -312,7 +321,9 @@ class AudioManager:
 
     def status(self):
         return {"running": bool(self.proc and self.proc.poll() is None),
-                "requested": self.requested, "playing_on": self.playing_on}
+                "requested": self.requested, "playing_on": self.playing_on,
+                "exclusive": self.exclusive, "out_mode": self.out_mode,
+                "exclusive_supported": sys.platform.startswith("win")}
 
     def outputs(self):
         """Outputs to choose from (cached for a few seconds; listing takes a moment)."""
@@ -382,11 +393,15 @@ def make_handler(screen, quality, fps, page, route_name="MPC Sample", audio=None
                 # "Hear on": restart the audio on another output ("" = the system default) and remember it
                 if audio is None:
                     return self._json(200, {"disabled": True})
-                out = parse_qs(u.query, keep_blank_values=True).get("out", [""])[0] or None
-                audio.start(out)
+                q = parse_qs(u.query, keep_blank_values=True)
+                out = (q["out"][0] or None) if "out" in q else audio.requested      # keep the device if not given
+                excl = (q["exclusive"][0] == "1") if "exclusive" in q else None
+                audio.start(out, exclusive=excl)
                 save_setting("audio_out", out)
+                if excl is not None:
+                    save_setting("audio_exclusive", excl)
                 deadline = time.time() + 4                     # give it a moment to report its device
-                while time.time() < deadline and audio.status()["running"] and not audio.playing_on:
+                while time.time() < deadline and audio.status()["running"] and not (audio.playing_on and audio.out_mode):
                     time.sleep(0.1)
                 return self._json(200, audio.status())
             # "Sample from PC": make the MPC the computer's default output (on) or put the old one back (off)

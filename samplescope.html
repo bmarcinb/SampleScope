@@ -66,6 +66,7 @@
   body.obs { --bg: #00ff00; }    /* chroma key background for OBS: add ?obs to the URL */
   * { box-sizing: border-box; }
   html, body { margin: 0; min-height: 100%; }
+  html { overflow-x: hidden; }   /* never a sideways scrollbar (it used to flash and shift the page) */
   body {
     background: var(--bg); color: var(--text);
     font: 14px/1.4 var(--font);
@@ -253,7 +254,8 @@
   .knob .kval { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
   .empty { color: var(--dim); font-size: 13px; grid-column: 1 / -1; }
   html[data-theme="mindgrinder"] .empty { font-size: 17px; }
-  .log { font: 12px/1.5 var(--mono); color: var(--dim); height: 220px; overflow-y: auto; white-space: pre; margin: 0; }
+  .log { font: 12px/1.5 var(--mono); color: var(--dim); height: 220px; overflow-y: auto; white-space: pre-wrap;
+         overflow-wrap: anywhere; margin: 0; }
   html[data-theme="mindgrinder"] .log { font-size: 16px; line-height: 1.15; }
   .log .n { color: var(--text); }
   .hint { font-size: 12px; color: var(--dim); margin-top: 10px; }
@@ -342,6 +344,7 @@
   <select id="input" title="MIDI input"><option>no MIDI inputs</option></select>
   <select id="output" title="Where the on-screen pads and keyboard play (MIDI out)"><option value="off">Play on: off</option></select>
   <select id="hearOn" title="Where you hear the MPC's sound (headphones, speakers...)" style="display:none"></select>
+  <button id="crispBtn" style="display:none" title="Crisp: the MPC's sound goes to your output untouched (Windows exclusive mode - no Windows mixer, effects or resampling). Other apps can't play on that output while it's on.">Crisp</button>
   <span class="status"><span class="dot" id="dot"></span><span id="statusText">starting…</span></span>
   <span class="spacer"></span>
   <select id="themeSel" title="Theme">
@@ -1050,7 +1053,7 @@ function dragWith(handle, panel, onMove) {
 
 panels.forEach(p => {
   dragWith(p.querySelector(".grip"), p, (s, st, dx, dy) => {
-    s.x = Math.max(0, snap(st.x + dx));
+    s.x = Math.min(Math.max(0, snap(st.x + dx)), Math.max(0, mainEl.clientWidth - 120));   // keep it reachable
     s.y = Math.max(0, snap(st.y + dy));
   });
   dragWith(p.querySelector(".sizer"), p, (s, st, dx) => {
@@ -1076,8 +1079,33 @@ async function loadAudio() {
     hearSel.value = cur;
     hearSel.title = j.playing_on ? "Playing on: " + j.playing_on : "Where you hear the MPC's sound";
     hearSel.style.display = "";
+    if (j.exclusive_supported) {
+      crispBtn.style.display = "";
+      crispBtn.classList.toggle("on", !!j.exclusive);
+      crispBtn.textContent = j.exclusive ? (j.out_mode === "shared" ? "Crisp: busy" : "Crisp: ON") : "Crisp";
+    }
   } catch (e) {}
 }
+const crispBtn = $("crispBtn");
+crispBtn.addEventListener("click", async () => {
+  const on = !crispBtn.classList.contains("on");
+  crispBtn.disabled = true;
+  portTag = "";
+  log((on ? "switching to Crisp (exclusive)" : "switching back to shared") + "...");
+  try {
+    const j = await (await fetch("/audio?exclusive=" + (on ? 1 : 0), { method: "POST" })).json();
+    if (on && j.out_mode === "exclusive")
+      log("Crisp is ON - the MPC plays untouched on " + (j.playing_on || "your output") + ". Other apps can't play on that output now.", true);
+    else if (on)
+      log("Crisp couldn't take " + (j.playing_on || "the output") + " exclusively (another app is using it) - still playing shared.", true);
+    else
+      log("Crisp is off - other apps can play alongside the MPC again.", true);
+  } catch (e) {
+    log("Crisp: the bridge isn't reachable", true);
+  }
+  crispBtn.disabled = false;
+  loadAudio();
+});
 hearSel.addEventListener("change", async () => {
   const v = hearSel.value;
   hearSel.disabled = true;

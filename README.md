@@ -83,7 +83,11 @@ python3 screen_bridge.py 192.168.155.1 --password YOURPASSWORD   # Windows: py s
 
 The launcher starts the audio automatically. It plays the MPC's **USB In 1/2** on your default output, alongside your other
 apps' sound. Pick a different output (headphones, speakers…) any time with **Hear on** in the page — it's remembered.
-Before playing it measures your system's audio timing for half a second and sizes its buffer to fit, so it doesn't drop out. On Windows you can add `--audio-exclusive` for the lowest possible latency (WASAPI exclusive mode) — but then
+Before playing it measures your system's audio timing for half a second and sizes its buffer to fit, so it doesn't drop out.
+
+**Windows: Crisp.** Click **Crisp** (next to Hear on) for the cleanest sound: the MPC's audio goes to your output untouched,
+skipping Windows' mixer, sound effects/EQ software and resampling (exclusive mode). Other apps can't play on that output
+while it's on — handy while making beats; turn it off when you want YouTube etc. alongside. It's remembered. On Windows you can add `--audio-exclusive` for the lowest possible latency (WASAPI exclusive mode) — but then
 other apps can't play on that output while it runs. On macOS it uses Core Audio, which is low-latency and always shared.
 
 | Option (add after `start.bat` / `start.command` in a terminal, or after the command) | Effect |
@@ -145,6 +149,7 @@ py -3.12 beat_player.py                              # play (Ctrl+C to stop); --
 | Clicking pads / keyboard doesn't play the MPC | MIDI Config → **Pad MIDI In: On**. Check **Play on** shows the MPC, and that no other app holds its MIDI output. |
 | Audio dropout messages | Use `--audio-blocksize 256`. |
 | Audio won't open | Another app holds the output in exclusive mode — close it, or drop `--audio-exclusive` if you used it. |
+| Windows sounds less crisp than the Mac | Click **Crisp**. Also check Windows sound "enhancements" and EQ/spatial software (e.g. SteelSeries Sonar) on that output. |
 | **Mac:** no sound | System Settings → Privacy & Security → **Microphone** → allow **Terminal**, then run `start.command` again. |
 | **Mac:** "unidentified developer" | Right-click the `.command` file → **Open** → **Open** (only needed the first time). |
 | **Mac:** pads don't show in Safari | Safari has no Web MIDI — open the address in Chrome or Edge. |

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **Crisp** (Windows): one click plays the MPC untouched — exclusive mode skips Windows' mixer, effects/EQ software and
+  resampling, like the Mac. Remembered; the page tells you if another app is holding the output.
+- No more horizontal scrollbar flashing at the bottom of the page; long MIDI log lines wrap; moved panels can't be
+  dropped off the right edge.
+
 ## [1.1.0] - 2026-11-26
 
 Sample from your computer without unplugging, pick where you hear the MPC, and clean audio on Windows.
